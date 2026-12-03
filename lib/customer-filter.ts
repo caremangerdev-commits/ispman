@@ -1,3 +1,4 @@
+import { daysUntil } from '@/lib/domain'
 import { matchesCustomer, type SearchableCustomer } from '@/lib/search'
 import type { CustomerStatus } from '@/lib/status'
 import type { ConnectionType } from '@/lib/types'
@@ -28,6 +29,13 @@ import type { ConnectionType } from '@/lib/types'
 export type FilterableCustomer = SearchableCustomer & {
   radiusStatus?: CustomerStatus
   daysUntilExpiry?: number | null
+  /**
+   * The customer's real service date from the network ("YYYY-MM-DD"), the one
+   * their status comes from. "Expiring within" counts from this; the derived
+   * daysUntilExpiry (last bill date + a month) is only the fallback, since most
+   * customers never had a last bill date and it left them out of the filter.
+   */
+  radiusExpiryDate?: string | null
   carried_balance?: number
   account_credit?: number
   balance?: number | string | null
@@ -141,7 +149,7 @@ export function matchesFilters(c: FilterableCustomer, f: CustomerFilters): boole
   }
 
   if (f.expiringWithinDays !== null) {
-    const days = c.daysUntilExpiry
+    const days = c.radiusExpiryDate ? daysUntil(new Date(c.radiusExpiryDate + 'T00:00:00')) : c.daysUntilExpiry
     // A customer with no expiry at all is not "expiring within 7 days". They
     // have never been billed, so including them would put every unprovisioned
     // row into a reminder about a date that does not exist.
