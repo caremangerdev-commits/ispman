@@ -6,7 +6,8 @@ import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { routerLoginFor, type PollTarget } from '@/lib/data/router-logins'
 import { checkRadio, cleanCfgValue, cleanCommunity, enableSnmp, RadioError, type RadioLook, type RadioOutcome } from '@/lib/network/airos'
 import { ensureRadioForwards } from '@/lib/network/radio-forward'
-import { readRadio, snmpAnswers, type RadioReading } from '@/lib/network/radio-snmp'
+import { readRadio, readStations, snmpAnswers, type RadioReading, type Station } from '@/lib/network/radio-snmp'
+import { deviceCustomers } from '@/lib/data/customer-devices'
 import { tenantClient } from '@/lib/supabase/tenant'
 
 /**
@@ -59,7 +60,16 @@ export async function radioLoginSummary(companyId: number): Promise<RadioLoginSu
   }
 }
 
-type FullLogin = { user: string; password: string; port: number; community: string; contact: string | null }
+type FullLogin = {
+  /** null for the main login, else radio_extra_logins.id */
+  ref: number | null
+  label: string
+  user: string
+  password: string
+  port: number
+  community: string
+  contact: string | null
+}
 
 async function fullLogin(companyId: number): Promise<FullLogin | null> {
   const r = await loginRow(companyId)
@@ -67,7 +77,88 @@ async function fullLogin(companyId: number): Promise<FullLogin | null> {
   const password = decryptSecret(r.ssh_secret)
   const community = decryptSecret(r.snmp_community)
   if (!password || !community) return null
-  return { user: r.ssh_user, password, port: r.ssh_port, community, contact: r.snmp_contact }
+  return { ref: null, label: 'main login', user: r.ssh_user, password, port: r.ssh_port, community, contact: r.snmp_contact }
+}
+
+/* ----------------------------------------------------------------------------
+ * Other logins (optional, migration 0076)
+ *
+ * Radios that do not share the main password. When the main login is refused,
+ * each of these is tried in turn, and the one that works is remembered on the
+ * radio so it is tried first next time. The SNMP community stays the company's
+ * one.
+ * ------------------------------------------------------------------------- */
+
+export type ExtraLoginSummary = { id: number; label: string; user: string; port: number }
+
+type ExtraRow = { id: number; label: string; ssh_user: string; ssh_secret: string; ssh_port: number }
+
+async function extraRows(companyId: number): Promise<ExtraRow[]> {
+  const { data, error } = await tenantClient()
+    .from('radio_extra_logins')
+    .select('id, label, ssh_user, ssh_secret, ssh_port')
+    .eq('company_id', companyId)
+    .order('id')
+  if (error) return []
+  return (data ?? []) as ExtraRow[]
+}
+
+export async function listExtraLogins(companyId: number): Promise<ExtraLoginSummary[]> {
+  return (await extraRows(companyId)).map((r) => ({ id: r.id, label: r.label, user: r.ssh_user, port: r.ssh_port }))
+}
+
+export async function addExtraLogin(
+  companyId: number,
+  by: number | null,
+  input: { label: string; user: string; password: string; port: number }
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = input.user.trim()
+  if (!/^[A-Za-z0-9_.@-]{1,32}$/.test(user)) return { ok: false, error: 'Enter the login name.' }
+  if (!input.password) return { ok: false, error: 'Enter the password.' }
+  if (!Number.isInteger(input.port) || input.port < 1 || input.port > 65535) {
+    return { ok: false, error: 'The SSH port is a number from 1 to 65535 (usually 22).' }
+  }
+  try {
+    const { error } = await tenantClient().from('radio_extra_logins').insert({
+      company_id: companyId,
+      label: cleanCfgValue(input.label, 40) || user,
+      ssh_user: user,
+      ssh_secret: encryptSecret(input.password),
+      ssh_port: input.port,
+      created_by: by,
+    })
+    if (error) return { ok: false, error: 'Could not save: ' + error.message }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not encrypt the login.' }
+  }
+  return { ok: true }
+}
+
+export async function removeExtraLogin(companyId: number, id: number): Promise<boolean> {
+  const { data, error } = await tenantClient()
+    .from('radio_extra_logins')
+    .delete()
+    .eq('company_id', companyId)
+    .eq('id', id)
+    .select('id')
+  return !error && Boolean(data?.length)
+}
+
+/** Every login to try on a radio: the one that worked last time first, then the main, then the others. */
+async function loginsFor(companyId: number, remembered: number | null): Promise<FullLogin[]> {
+  const main = await fullLogin(companyId)
+  if (!main) return []
+  const extras: FullLogin[] = []
+  for (const r of await extraRows(companyId)) {
+    const password = decryptSecret(r.ssh_secret)
+    if (password) {
+      extras.push({ ...main, ref: r.id, label: r.label, user: r.ssh_user, password, port: r.ssh_port })
+    }
+  }
+  const all = [main, ...extras]
+  const first = all.findIndex((l) => l.ref === remembered)
+  if (first > 0) all.unshift(...all.splice(first, 1))
+  return all
 }
 
 /** A community nobody will guess, unlike "public". */
@@ -127,12 +218,13 @@ type DeviceRow = {
   found_via: number | null
   site_id: number | null
   snmp: RadioReading | null
+  radio_login_id: number | null
 }
 
 async function deviceRow(companyId: number, id: number): Promise<DeviceRow | null> {
   const { data } = await tenantClient()
     .from('network_devices')
-    .select('id, company_id, name, ip, found_via, site_id, snmp')
+    .select('id, company_id, name, ip, found_via, site_id, snmp, radio_login_id')
     .eq('company_id', companyId)
     .eq('id', id)
     .maybeSingle()
@@ -161,7 +253,7 @@ async function companyName(companyId: number): Promise<string> {
 export type RadioStep = { outcome: RadioOutcome | 'checked'; message: string; look?: RadioLook }
 
 /** The way in: which router, which port. Throws a RadioError saying what is missing. */
-async function reach(d: DeviceRow, login: FullLogin): Promise<{ router: PollTarget; port: number }> {
+async function reach(d: DeviceRow, sshPort: number): Promise<{ router: PollTarget; port: number }> {
   if (!d.ip) throw new RadioError('unreachable', 'This radio has no IP address recorded.')
   if (!d.found_via) {
     throw new RadioError('unreachable', 'No router is on record as hearing this radio, so ISPMan has no way to it.')
@@ -170,7 +262,7 @@ async function reach(d: DeviceRow, login: FullLogin): Promise<{ router: PollTarg
   if (!router) throw new RadioError('unreachable', 'ISPMan cannot log in to the router this radio sits behind.')
   let ports: Map<number, number>
   try {
-    ports = await ensureRadioForwards(router, [{ id: d.id, ip: d.ip }], login.port)
+    ports = await ensureRadioForwards(router, [{ id: d.id, ip: d.ip }], sshPort)
   } catch (err) {
     throw new RadioError(
       'unreachable',
@@ -187,15 +279,63 @@ function describe(err: unknown): { outcome: RadioOutcome; message: string } {
   return { outcome: 'failed', message: err instanceof Error ? err.message : String(err) }
 }
 
+/**
+ * Runs `fn` with each saved login in turn until one is let in. A refused
+ * password moves on to the next login; so does a refused connection when a
+ * later login uses another SSH port. The login that worked is remembered on
+ * the radio.
+ */
+async function withLogins<T>(
+  d: DeviceRow,
+  logins: FullLogin[],
+  fn: (login: FullLogin, router: PollTarget, port: number) => Promise<T>
+): Promise<{ value: T; login: FullLogin; router: PollTarget; port: number }> {
+  let last: unknown = null
+  let refusedLogins = 0
+  for (let i = 0; i < logins.length; i++) {
+    const login = logins[i]
+    try {
+      const { router, port } = await reach(d, login.port)
+      const value = await fn(login, router, port)
+      if (d.radio_login_id !== login.ref) {
+        await tenantClient().from('network_devices').update({ radio_login_id: login.ref }).eq('id', d.id)
+      }
+      return { value, login, router, port }
+    } catch (err) {
+      last = err
+      if (!(err instanceof RadioError)) throw err
+      if (err.outcome === 'wrong_login') {
+        refusedLogins += 1
+        continue
+      }
+      const otherPortLater = logins.slice(i + 1).some((l) => l.port !== login.port)
+      if (err.outcome === 'unreachable' && otherPortLater && /ECONNREFUSED/.test(err.message)) continue
+      throw err
+    }
+  }
+  if (refusedLogins > 0 && last instanceof RadioError && last.outcome === 'wrong_login') {
+    throw new RadioError(
+      'wrong_login',
+      logins.length === 1
+        ? 'The radio refused the login.'
+        : 'The radio refused all ' + logins.length + ' saved logins.'
+    )
+  }
+  throw last
+}
+
+const via = (l: FullLogin) => (l.ref === null ? '' : ' with "' + l.label + '"')
+
 /** Log in and look: firmware, and how SNMP is set now. Changes nothing on the radio. */
 export async function checkOneRadio(companyId: number, deviceId: number): Promise<RadioStep> {
-  const login = await fullLogin(companyId)
-  if (!login) return { outcome: 'failed', message: 'Save the radios’ login first.' }
   const d = await deviceRow(companyId, deviceId)
   if (!d) return { outcome: 'failed', message: 'That device is not on your list.' }
+  const logins = await loginsFor(companyId, d.radio_login_id)
+  if (!logins.length) return { outcome: 'failed', message: 'Save the radios’ login first.' }
   try {
-    const { router, port } = await reach(d, login)
-    const look = await checkRadio({ host: router.tunnelIp, port, user: login.user, password: login.password })
+    const { value: look, login } = await withLogins(d, logins, (l, router, port) =>
+      checkRadio({ host: router.tunnelIp, port, user: l.user, password: l.password })
+    )
     if (!look.airos) {
       return { outcome: 'not_airos', message: 'Logged in, but this is not an airOS radio. ISPMan will leave it alone.', look }
     }
@@ -203,7 +343,7 @@ export async function checkOneRadio(companyId: number, deviceId: number): Promis
     return {
       outcome: 'checked',
       message:
-        'Logged in' + (look.firmware ? ' (' + look.firmware + ')' : '') + '. SNMP is ' + (on ? 'on' : 'off') + '.',
+        'Logged in' + via(login) + (look.firmware ? ' (' + look.firmware + ')' : '') + '. SNMP is ' + (on ? 'on' : 'off') + '.',
       look,
     }
   } catch (err) {
@@ -213,32 +353,34 @@ export async function checkOneRadio(companyId: number, deviceId: number): Promis
 
 /** Turn SNMP on, then check it answers. Records the result on the device. */
 export async function enableOneRadio(companyId: number, deviceId: number): Promise<RadioStep> {
-  const login = await fullLogin(companyId)
-  if (!login) return { outcome: 'failed', message: 'Save the radios’ login first.' }
   const d = await deviceRow(companyId, deviceId)
   if (!d) return { outcome: 'failed', message: 'That device is not on your list.' }
+  const logins = await loginsFor(companyId, d.radio_login_id)
+  if (!logins.length) return { outcome: 'failed', message: 'Save the radios’ login first.' }
+  const main = logins.find((l) => l.ref === null) as FullLogin
 
   let step: RadioStep
   try {
-    const { router, port } = await reach(d, login)
-    const contact = login.contact || (await companyName(companyId))
+    const contact = main.contact || (await companyName(companyId))
     const location = await locationFor(companyId, d)
-    const res = await enableSnmp(
-      { host: router.tunnelIp, port, user: login.user, password: login.password },
-      { community: login.community, contact, location }
+    const { value: res, login, router, port } = await withLogins(d, logins, (l, r, p) =>
+      enableSnmp(
+        { host: r.tunnelIp, port: p, user: l.user, password: l.password },
+        { community: main.community, contact, location }
+      )
     )
     if (!res.applied) {
-      step = { outcome: 'done', message: 'Saved. This radio applies it when it next restarts.' }
+      step = { outcome: 'done', message: 'Saved' + via(login) + '. This radio applies it when it next restarts.' }
     } else {
       // The radio reloads its settings in the background; give it time.
       let name: string | null = null
       for (let i = 0; i < 4 && name === null; i++) {
         await new Promise((r) => setTimeout(r, 8000))
-        name = await snmpAnswers(router.tunnelIp, port, login.community)
+        name = await snmpAnswers(router.tunnelIp, port, main.community)
       }
       step = name !== null
-        ? { outcome: 'done', message: 'SNMP is on and answering.' }
-        : { outcome: 'done', message: 'Saved and applied. SNMP is not answering yet; ISPMan will keep trying.' }
+        ? { outcome: 'done', message: 'SNMP is on and answering' + via(login) + '.' }
+        : { outcome: 'done', message: 'Saved and applied' + via(login) + '. SNMP is not answering yet; ISPMan will keep trying.' }
     }
   } catch (err) {
     step = describe(err)
@@ -434,4 +576,128 @@ export async function radioReadings(
     out.set(r.id, { state: r.snmp_state, note: r.snmp_note, reading: r.snmp, readAt: r.snmp_read_at })
   }
   return out
+}
+
+/* ----------------------------------------------------------------------------
+ * An access point and the radios connected to it (opened from the list)
+ * ------------------------------------------------------------------------- */
+
+export type ConnectedRadio = Station & {
+  /** The device on the company's list this is, matched by IP or MAC. */
+  deviceId: number | null
+  model: string | null
+  kind: string | null
+  customer: { id: number; name: string } | null
+}
+
+export type ApView =
+  | {
+      ok: true
+      ap: { id: number; name: string; ip: string | null; model: string | null; reading: RadioReading | null; readAt: string | null }
+      radios: ConnectedRadio[]
+      pictures: Record<string, string>
+    }
+  | { ok: false; error: string }
+
+/** Model names as a key: "PowerBeam 5AC Gen2" and "powerbeam 5ac gen2" are one picture. */
+export function modelKey(model: string): string {
+  return model.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80)
+}
+
+/** MACs one or two apart are the same radio: its wireless and wired ports. */
+function macNear(a: string, b: string): boolean {
+  const x = parseInt(a.replace(/:/g, ''), 16)
+  const y = parseInt(b.replace(/:/g, ''), 16)
+  return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= 3
+}
+
+export async function picturesFor(companyId: number, models: string[]): Promise<Record<string, string>> {
+  const keys = [...new Set(models.filter(Boolean).map(modelKey))]
+  if (!keys.length) return {}
+  const { data, error } = await tenantClient()
+    .from('radio_pictures')
+    .select('model, image')
+    .eq('company_id', companyId)
+    .in('model', keys)
+  if (error) return {}
+  return Object.fromEntries(((data ?? []) as { model: string; image: string }[]).map((r) => [r.model, r.image]))
+}
+
+export async function savePicture(
+  companyId: number,
+  by: number | null,
+  model: string,
+  image: string | null
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const key = modelKey(model)
+  if (!key) return { ok: false, error: 'Which model is this picture for?' }
+  if (image === null) {
+    await tenantClient().from('radio_pictures').delete().eq('company_id', companyId).eq('model', key)
+    return { ok: true }
+  }
+  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image)) {
+    return { ok: false, error: 'That is not a PNG, JPEG or WebP picture.' }
+  }
+  if (image.length > 400_000) return { ok: false, error: 'That picture is too big. Use one under 300 KB.' }
+  const { error } = await tenantClient()
+    .from('radio_pictures')
+    .upsert({ company_id: companyId, model: key, image, updated_at: new Date().toISOString(), updated_by: by }, { onConflict: 'company_id,model' })
+  return error ? { ok: false, error: 'Could not save: ' + error.message } : { ok: true }
+}
+
+export async function apView(companyId: number, deviceId: number): Promise<ApView> {
+  const { data } = await tenantClient()
+    .from('network_devices')
+    .select('id, name, ip, model, found_via, forward_port, snmp, snmp_read_at, snmp_state')
+    .eq('company_id', companyId)
+    .eq('id', deviceId)
+    .maybeSingle()
+  const d = data as {
+    id: number; name: string; ip: string | null; model: string | null; found_via: number | null
+    forward_port: number | null; snmp: RadioReading | null; snmp_read_at: string | null; snmp_state: string | null
+  } | null
+  if (!d) return { ok: false, error: 'That device is not on your list.' }
+  if (d.snmp_state !== 'on' || !d.forward_port || !d.found_via) {
+    return { ok: false, error: 'SNMP is not on for this radio yet. Turn it on from Radios & SNMP.' }
+  }
+  const main = await fullLogin(companyId)
+  const router = await routerLoginFor(companyId, d.found_via)
+  if (!main || !router) return { ok: false, error: 'ISPMan cannot reach this radio right now.' }
+
+  const live = await readStations(router.tunnelIp, d.forward_port, main.community).catch(() => null)
+  if (!live) return { ok: false, error: 'The radio did not answer. It may be offline, or its router is unreachable.' }
+
+  let model = d.model
+  if (!model && live.model) {
+    model = live.model
+    await tenantClient().from('network_devices').update({ model }).eq('id', d.id)
+  }
+
+  // Match each connected radio to the company's own list.
+  const { data: devs } = await tenantClient()
+    .from('network_devices')
+    .select('id, ip, mac, model, kind, name')
+    .eq('company_id', companyId)
+    .limit(5000)
+  const all = (devs ?? []) as { id: number; ip: string | null; mac: string | null; model: string | null; kind: string; name: string }[]
+  const owners = await deviceCustomers(companyId)
+  const radios: ConnectedRadio[] = live.stations.map((st) => {
+    const hit =
+      (st.ip ? all.find((x) => x.ip === st.ip) : undefined) ??
+      all.find((x) => x.mac && macNear(x.mac, st.mac))
+    return {
+      ...st,
+      deviceId: hit?.id ?? null,
+      model: hit?.model ?? null,
+      kind: hit?.kind ?? null,
+      customer: hit ? owners.get(hit.id) ?? null : null,
+    }
+  })
+
+  return {
+    ok: true,
+    ap: { id: d.id, name: d.name, ip: d.ip, model, reading: d.snmp, readAt: d.snmp_read_at },
+    radios,
+    pictures: await picturesFor(companyId, [model ?? '', ...radios.map((r) => r.model ?? '')]),
+  }
 }

@@ -5,8 +5,9 @@ import { revalidatePath } from 'next/cache'
 import { logEvent } from '@/lib/audit'
 import { secretStorageReady } from '@/lib/crypto'
 import {
-  cancelWaiting, checkOneRadio, enableOneRadio, queueRadios, radioLoginSummary, recentJobs, saveRadioLogin,
-  type RadioJob, type RadioLoginSummary, type RadioStep,
+  addExtraLogin, apView, cancelWaiting, checkOneRadio, enableOneRadio, listExtraLogins, queueRadios, radioLoginSummary,
+  recentJobs, removeExtraLogin, saveRadioLogin, savePicture,
+  type ApView, type ExtraLoginSummary, type RadioJob, type RadioLoginSummary, type RadioStep,
 } from '@/lib/network/radio-jobs'
 import { can } from '@/lib/permissions'
 import { getSession } from '@/lib/session'
@@ -25,7 +26,7 @@ async function manager() {
 }
 
 export type RadioPanelData =
-  | { ok: true; login: RadioLoginSummary | null; jobs: RadioJob[]; storage: boolean }
+  | { ok: true; login: RadioLoginSummary | null; extras: ExtraLoginSummary[]; jobs: RadioJob[]; storage: boolean }
   | { ok: false; error: string }
 
 export async function loadRadioPanel(): Promise<RadioPanelData> {
@@ -33,7 +34,13 @@ export async function loadRadioPanel(): Promise<RadioPanelData> {
   if (!session) return { ok: false, error: 'You do not have permission to manage radios.' }
   const login = await radioLoginSummary(session.company.id)
   if (login === 'missing') return { ok: false, error: 'Radios and SNMP need migration 0075.' }
-  return { ok: true, login, jobs: await recentJobs(session.company.id, 100), storage: secretStorageReady() }
+  return {
+    ok: true,
+    login,
+    extras: await listExtraLogins(session.company.id),
+    jobs: await recentJobs(session.company.id, 100),
+    storage: secretStorageReady(),
+  }
 }
 
 export type SimpleResult = { ok: true; message: string } | { ok: false; error: string }
@@ -146,4 +153,46 @@ export async function cancelRadioJobs(): Promise<SimpleResult> {
   if (!session) return { ok: false, error: 'You do not have permission to manage radios.' }
   const n = await cancelWaiting(session.company.id)
   return { ok: true, message: n + ' waiting radio' + (n === 1 ? '' : 's') + ' cancelled.' }
+}
+
+export async function addExtraLoginAction(input: {
+  label: string
+  user: string
+  password: string
+  port: number
+}): Promise<SimpleResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to manage radios.' }
+  const res = await addExtraLogin(session.company.id, session.profile.id, { ...input, port: Number(input.port) })
+  if (!res.ok) return res
+  await logEvent({
+    type: 'radio_login_saved',
+    tag: '[network]',
+    details: 'Other radio login added (' + (input.label || input.user) + ') | by=' + session.profile.email,
+  })
+  return { ok: true, message: 'Added.' }
+}
+
+export async function removeExtraLoginAction(id: number): Promise<SimpleResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to manage radios.' }
+  const ok = await removeExtraLogin(session.company.id, id)
+  return ok ? { ok: true, message: 'Removed.' } : { ok: false, error: 'Could not remove that login.' }
+}
+
+/** An access point and the radios connected to it, read live. Anyone who can see the network. */
+export async function openAccessPoint(deviceId: number): Promise<ApView & { canEdit?: boolean }> {
+  const session = await getSession()
+  if (!can(session.profile.role, 'view_network_infrastructure')) {
+    return { ok: false, error: 'You do not have permission to see the network.' }
+  }
+  const view = await apView(session.company.id, deviceId)
+  return { ...view, canEdit: can(session.profile.role, 'manage_router_tunnels') }
+}
+
+export async function saveRadioPicture(model: string, image: string | null): Promise<SimpleResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to change pictures.' }
+  const res = await savePicture(session.company.id, session.profile.id, model, image)
+  return res.ok ? { ok: true, message: 'Saved.' } : res
 }

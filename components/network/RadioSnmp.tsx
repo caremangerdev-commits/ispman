@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import {
-  cancelRadioJobs, checkRadioAction, loadRadioPanel, saveRadioLoginAction, turnOnSnmp,
+  addExtraLoginAction, cancelRadioJobs, checkRadioAction, loadRadioPanel, removeExtraLoginAction, saveRadioLoginAction,
+  turnOnSnmp,
   type RadioPanelData,
 } from '@/app/actions/radios'
+import { AccessPointPopup } from '@/components/network/AccessPointPopup'
 import type { InventoryRow, SiteOption, SnmpSummary } from '@/components/network/DeviceManager'
 import { Modal, settingsInput } from '@/components/settings/Modal'
 import type { RadioStep } from '@/lib/network/radio-jobs'
@@ -48,7 +50,27 @@ function rate(bps: number | null): string | null {
 }
 
 /** The one-line reading under a device's name in the list. */
-export function SnmpLine({ snmp }: { snmp: SnmpSummary }) {
+export function SnmpLine({ snmp, deviceId, name }: { snmp: SnmpSummary; deviceId?: number | null; name?: string }) {
+  const [open, setOpen] = useState(false)
+  if (snmp.state === 'on' && deviceId) {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="block text-left hover:underline"
+          title="See the radios connected to it"
+        >
+          <SnmpText snmp={snmp} />
+        </button>
+        {open ? <AccessPointPopup deviceId={deviceId} name={name ?? 'Access point'} onClose={() => setOpen(false)} /> : null}
+      </>
+    )
+  }
+  return <SnmpText snmp={snmp} />
+}
+
+function SnmpText({ snmp }: { snmp: SnmpSummary }) {
   const r = snmp.reading
   const [now] = useState(() => Date.now())
   if (!r) {
@@ -143,6 +165,94 @@ function LoginForm({ data, onSaved }: { data: Extract<RadioPanelData, { ok: true
         </button>
       </div>
     </div>
+  )
+}
+
+/** Logins for radios that do not take the main one. Tried in turn when the main is refused. */
+function OtherLogins({ data, onChanged }: { data: Extract<RadioPanelData, { ok: true }>; onChanged: () => void }) {
+  const [adding, setAdding] = useState(false)
+  const [labelText, setLabelText] = useState('')
+  const [user, setUser] = useState('')
+  const [password, setPassword] = useState('')
+  const [port, setPort] = useState('22')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+
+  const add = async () => {
+    setBusy(true)
+    setNote(null)
+    const res = await addExtraLoginAction({ label: labelText, user, password, port: Number(port) })
+    setBusy(false)
+    if (!res.ok) return setNote(res.error)
+    setAdding(false)
+    setLabelText('')
+    setUser('')
+    setPassword('')
+    setPort('22')
+    onChanged()
+  }
+  const remove = async (id: number) => {
+    const res = await removeExtraLoginAction(id)
+    if (!res.ok) setNote(res.error)
+    onChanged()
+  }
+
+  return (
+    <section className="rounded-lg border border-gray-800 p-4">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-white">Other logins (optional)</h3>
+        {!adding ? (
+          <button type="button" onClick={() => setAdding(true)} className={small}>Add a login</button>
+        ) : null}
+      </div>
+      <p className="mb-2 text-xs text-gray-500">
+        For radios with a different password or SSH port. When a radio refuses the main login, these are tried in turn,
+        and the one that works is remembered for that radio.
+      </p>
+      {data.extras.length ? (
+        <ul className="mb-2 divide-y divide-gray-800 rounded-lg border border-gray-800 text-xs">
+          {data.extras.map((x) => (
+            <li key={x.id} className="flex items-center justify-between gap-2 px-3 py-2 text-gray-300">
+              <span>
+                <span className="font-medium text-gray-100">{x.label}</span>: {x.user}, SSH port {x.port}
+              </span>
+              <button type="button" onClick={() => void remove(x.id)} className={small}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {adding ? (
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className={label} htmlFor="x-label">Name for it</label>
+              <input id="x-label" value={labelText} onChange={(e) => setLabelText(e.target.value)} placeholder="Site 1 radios" className={settingsInput} />
+            </div>
+            <div>
+              <label className={label} htmlFor="x-user">Login name</label>
+              <input id="x-user" value={user} onChange={(e) => setUser(e.target.value)} className={settingsInput} autoComplete="off" />
+            </div>
+            <div>
+              <label className={label} htmlFor="x-pass">Password</label>
+              <input id="x-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className={settingsInput} autoComplete="new-password" />
+            </div>
+            <div>
+              <label className={label} htmlFor="x-port">SSH port</label>
+              <input id="x-port" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/[^0-9]/g, ''))} className={settingsInput} />
+            </div>
+          </div>
+          {note ? <p className="text-xs text-red-300">{note}</p> : null}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setAdding(false)} className={secondary}>Cancel</button>
+            <button type="button" onClick={() => void add()} disabled={busy || !user || !password} className={primary}>
+              {busy ? 'Saving…' : 'Save login'}
+            </button>
+          </div>
+        </div>
+      ) : note ? (
+        <p className="text-xs text-red-300">{note}</p>
+      ) : null}
+    </section>
   )
 }
 
@@ -257,6 +367,8 @@ export function RadioSnmpPanel({
               </>
             )}
           </section>
+
+          {data.login && data.storage ? <OtherLogins data={data} onChanged={() => void load()} /> : null}
 
           {/* 2. The radios */}
           {data.login ? (

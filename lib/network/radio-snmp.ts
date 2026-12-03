@@ -112,6 +112,91 @@ export async function snmpAnswers(host: string, port: number, community: string)
   }
 }
 
+/* ----------------------------------------------------------------------------
+ * Who is connected to an access point
+ *
+ * UBNT-AirMAX-MIB ubntStaTable, one row per connected radio, indexed by the
+ * wireless interface and the station's MAC (six numbers on the end of each
+ * OID). Read when someone opens the access point, not on every pass.
+ * ------------------------------------------------------------------------- */
+
+const STA = '1.3.6.1.4.1.41112.1.4.7.1.'
+const STA_COLUMNS: Record<string, keyof Station> = {
+  '2': 'name',
+  '3': 'signal',
+  '4': 'noise',
+  '5': 'distance',
+  '6': 'ccq',
+  '10': 'ip',
+  '11': 'txRate',
+  '12': 'rxRate',
+  '15': 'connectedSeconds',
+}
+const PRODUCT_NAME = '1.2.840.10036.3.1.2.1.3'
+
+export type Station = {
+  mac: string
+  name: string | null
+  signal: number | null
+  noise: number | null
+  distance: number | null
+  ccq: number | null
+  ip: string | null
+  txRate: number | null
+  rxRate: number | null
+  connectedSeconds: number | null
+}
+
+function ipText(v: unknown): string | null {
+  if (Buffer.isBuffer(v) && v.length === 4) return Array.from(v).join('.')
+  const t = text(v)
+  return t && /^\d+\.\d+\.\d+\.\d+$/.test(t) ? t : null
+}
+
+/** The access point's model (from the 802.11 MIB airOS fills in) and everyone connected to it. */
+export async function readStations(
+  host: string,
+  port: number,
+  community: string
+): Promise<{ model: string | null; stations: Station[] } | null> {
+  const s = open(host, port, community)
+  try {
+    const name = await getOne(s, OID.sysName)
+    if (name === undefined) return null
+    // Only the columns shown, each walked at the same time: SNMP v1 fetches
+    // one value per round trip, and the whole table would take a minute.
+    const [columns, product] = await Promise.all([
+      Promise.all(Object.keys(STA_COLUMNS).map((c) => walk(s, STA + c))),
+      walk(s, PRODUCT_NAME),
+    ])
+    const rows = columns.flat()
+    const byMac = new Map<string, Station>()
+    for (const r of rows) {
+      const rest = r.oid.slice(STA.length).split('.')
+      const column = STA_COLUMNS[rest[0]]
+      if (!column || rest.length < 7) continue
+      const mac = rest.slice(-6).map((n) => Number(n).toString(16).padStart(2, '0').toUpperCase()).join(':')
+      const st = byMac.get(mac) ?? {
+        mac, name: null, signal: null, noise: null, distance: null, ccq: null, ip: null,
+        txRate: null, rxRate: null, connectedSeconds: null,
+      }
+      if (column === 'name') st.name = text(r.value)
+      else if (column === 'ip') st.ip = ipText(r.value)
+      else if (column === 'connectedSeconds') {
+        const t = num(r.value)
+        st.connectedSeconds = t == null ? null : Math.floor(t / 100)
+      } else st[column] = num(r.value) as never
+      byMac.set(mac, st)
+    }
+    return {
+      model: product.length ? text(product[0].value) : null,
+      stations: [...byMac.values()].sort((a, b) => (b.signal ?? -999) - (a.signal ?? -999)),
+    }
+  } finally {
+    s.close()
+  }
+}
+
 /**
  * One full reading. Null when the radio does not answer at all (wrong
  * community, SNMP off, or not reachable).

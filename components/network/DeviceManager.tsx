@@ -512,7 +512,7 @@ function DeviceRow({
             <span className="block text-[11px] text-gray-500">
               {[row.brand, row.model].filter(Boolean).join(' ') || '—'}
             </span>
-            {row.snmp ? <SnmpLine snmp={row.snmp} /> : null}
+            {row.snmp ? <SnmpLine snmp={row.snmp} deviceId={row.deviceId} name={row.name} /> : null}
             {problem ? <span className="block text-[11px] text-red-300">{problem}</span> : null}
           </span>
         </span>
