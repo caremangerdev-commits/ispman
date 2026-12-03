@@ -20,7 +20,7 @@ const nextConfig: NextConfig = {
    * (prepared statements) fails at the wire level with ECONNRESET. Marking the
    * package external makes the server require it from node_modules as-is.
    */
-  serverExternalPackages: ["mysql2"],
+  serverExternalPackages: ["mysql2", "ssh2", "net-snmp"],
   /**
    * Settings > Bills became Settings > Bill Design on 2026-10-21 ("Bills" read
    * like a list of bills). The old address keeps working for bookmarks and

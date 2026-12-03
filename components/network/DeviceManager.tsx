@@ -12,6 +12,8 @@ import {
 } from '@/app/actions/devices'
 import { DeviceIcon } from '@/components/network/DeviceIcon'
 import { DEVICE_BRANDS, DEVICE_KINDS, kindLabel } from '@/lib/network/classify'
+import type { RadioReading } from '@/lib/network/radio-snmp'
+import { RadioSnmpPanel, SnmpLine } from '@/components/network/RadioSnmp'
 
 /**
  * Every device on the network in one list, with two ways to add more: find
@@ -46,6 +48,15 @@ export type InventoryRow = {
   siteId: number | null
   /** Backhauls: the site at the far end. */
   linksToSiteId: number | null
+  /** Radios with SNMP turned on through ISPMan: the last reading. */
+  snmp?: SnmpSummary | null
+}
+
+export type SnmpSummary = {
+  state: string | null
+  note: string | null
+  reading: RadioReading | null
+  readAt: string | null
 }
 
 const input =
@@ -501,6 +512,7 @@ function DeviceRow({
             <span className="block text-[11px] text-gray-500">
               {[row.brand, row.model].filter(Boolean).join(' ') || '—'}
             </span>
+            {row.snmp ? <SnmpLine snmp={row.snmp} /> : null}
             {problem ? <span className="block text-[11px] text-red-300">{problem}</span> : null}
           </span>
         </span>
@@ -584,7 +596,7 @@ export function DeviceManager({
   const [filter, setFilter] = useState('all')
   // '' every site, 'none' not at a site, else a site id.
   const [siteFilter, setSiteFilter] = useState('')
-  const [panel, setPanel] = useState<'none' | 'discover' | 'add'>('none')
+  const [panel, setPanel] = useState<'none' | 'discover' | 'add' | 'radios'>('none')
 
   // Two lists, because they answer two questions: what the network is built
   // from, and what is installed at customers' homes. Ninety ONUs in the first
@@ -678,6 +690,13 @@ export function DeviceManager({
             >
               Add device
             </button>
+            <button
+              type="button"
+              onClick={() => setPanel('radios')}
+              className="rounded-lg bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-100 hover:bg-gray-700"
+            >
+              Radios &amp; SNMP
+            </button>
           </div>
         ) : null}
       </div>
@@ -698,6 +717,9 @@ export function DeviceManager({
         <Modal title="Add a device" onClose={() => setPanel('none')}>
           <AddForm onDone={() => setPanel('none')} />
         </Modal>
+      ) : null}
+      {panel === 'radios' ? (
+        <RadioSnmpPanel rows={rows} sites={sites} onClose={() => setPanel('none')} />
       ) : null}
 
       <div className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">

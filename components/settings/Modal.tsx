@@ -14,10 +14,13 @@ export function Modal({
   title,
   onClose,
   children,
+  wide = false,
 }: {
   title: string
   onClose: () => void
   children: React.ReactNode
+  /** For pop-ups holding a list rather than a short form. */
+  wide?: boolean
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -36,7 +39,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-lg rounded-xl border border-gray-800 bg-gray-900 shadow-2xl"
+        className={(wide ? 'max-w-3xl' : 'max-w-lg') + ' w-full rounded-xl border border-gray-800 bg-gray-900 shadow-2xl'}
       >
         <header className="flex items-center justify-between gap-3 border-b border-gray-800 px-5 py-3">
           <h2 className="text-sm font-semibold text-white">{title}</h2>
@@ -49,7 +52,7 @@ export function Modal({
             <X className="h-4 w-4" aria-hidden />
           </button>
         </header>
-        <div className="p-5">{children}</div>
+        <div className={wide ? 'max-h-[80vh] overflow-y-auto p-5' : 'p-5'}>{children}</div>
       </div>
     </div>
   )

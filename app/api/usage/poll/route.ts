@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { getSchemaCapabilities } from '@/lib/schema'
 import { pollTargetsAllCompanies } from '@/lib/data/router-logins'
 import { autoDiscover } from '@/lib/network/discover'
+import { readRadios, runRadioJobs } from '@/lib/network/radio-jobs'
 import { watchDevices } from '@/lib/network/watch'
 import { watchOlts } from '@/lib/olt/watch'
 import { pollUsage } from '@/lib/usage/poll'
@@ -73,6 +74,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'Migration 0053 is not applied.' }, { status: 503 })
   }
 
+  const started = Date.now()
   try {
     const summary = await pollUsage()
     // OLTs ride on the same tick: read each one's ONUs, raise alerts, keep the
@@ -103,7 +105,19 @@ export async function POST(req: NextRequest) {
         console.error('[discover] pass failed:', err instanceof Error ? err.message : String(err))
       }
     }
-    return NextResponse.json({ ok: true, ...summary, olts, devices, discovered })
+    // Radios with SNMP on: read them. Then any radios waiting to have SNMP
+    // turned on, one at a time, in whatever time the tick has left. The ticker
+    // gives a pass 240 seconds; both stop well before.
+    let radios: { read: number; silent: number; ran: number } | null = null
+    try {
+      const left = () => 200_000 - (Date.now() - started)
+      const r = left() > 20_000 ? await readRadios(Math.min(60_000, left() - 10_000)) : { read: 0, silent: 0 }
+      const j = left() > 70_000 ? await runRadioJobs(left() - 10_000) : { ran: 0 }
+      radios = { ...r, ...j }
+    } catch (err) {
+      console.error('[radios] pass failed:', err instanceof Error ? err.message : String(err))
+    }
+    return NextResponse.json({ ok: true, ...summary, olts, devices, discovered, radios })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     console.error('[usage] pass failed:', message)

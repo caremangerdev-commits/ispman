@@ -6,6 +6,7 @@ import { deviceStatuses, listDevices } from '@/lib/data/devices'
 import { listOlts } from '@/lib/data/olts'
 import { sitePlacement } from '@/lib/data/sites'
 import { listRouterTunnels } from '@/lib/data/tunnels'
+import { radioReadings } from '@/lib/network/radio-jobs'
 import { readHandshakes } from '@/lib/tunnels/server'
 import { tunnelStatus } from '@/lib/tunnels/status'
 
@@ -24,7 +25,7 @@ const OLT_BRAND: Record<string, string> = { zte: 'ZTE', huawei: 'Huawei', vsol: 
 
 export async function buildInventory(companyId: number): Promise<{ rows: InventoryRow[]; ready: boolean }> {
   const now = new Date()
-  const [tunnels, olts, devices, handshakes, owners, statuses, placed] = await Promise.all([
+  const [tunnels, olts, devices, handshakes, owners, statuses, placed, snmp] = await Promise.all([
     listRouterTunnels(companyId),
     listOlts(companyId),
     listDevices(companyId),
@@ -32,6 +33,7 @@ export async function buildInventory(companyId: number): Promise<{ rows: Invento
     deviceCustomers(companyId),
     deviceStatuses(companyId),
     sitePlacement(companyId),
+    radioReadings(companyId).catch(() => new Map()),
   ])
 
   const routerName = new Map(tunnels.map((t) => [t.id, t.name]))
@@ -95,6 +97,7 @@ export async function buildInventory(companyId: number): Promise<{ rows: Invento
       place: { table: 'device', id: d.id },
       siteId: placed.devices.get(d.id) ?? null,
       linksToSiteId: placed.linksTo.get(d.id) ?? null,
+      snmp: snmp.get(d.id) ?? null,
     })
   }
 
