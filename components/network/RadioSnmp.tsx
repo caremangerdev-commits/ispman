@@ -84,7 +84,7 @@ function SnmpText({ snmp }: { snmp: SnmpSummary }) {
   const parts = [
     r.clients != null ? r.clients + ' connected' : null,
     r.signal != null ? 'signal ' + r.signal + ' dBm' : null,
-    r.ccq != null ? 'CCQ ' + Math.round(r.ccq > 100 ? r.ccq / 10 : r.ccq) + '%' : null,
+    r.ccq != null && r.ccq <= 100 ? 'CCQ ' + r.ccq + '%' : null,
     uptime(r.uptimeSeconds) ? 'up ' + uptime(r.uptimeSeconds) : null,
     r.load1 != null ? 'load ' + r.load1 : null,
     r.inBps != null && r.outBps != null ? '↓' + rate(r.inBps) + ' ↑' + rate(r.outBps) : null,

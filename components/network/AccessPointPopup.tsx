@@ -228,10 +228,12 @@ export function AccessPointPopup({ deviceId, name, onClose }: { deviceId: number
                       <dt className="text-gray-500">Signal</dt>
                       <dd className={signalTone(r.signal) + ' font-semibold'}>{r.signal != null ? r.signal + ' dBm' : '—'}</dd>
                     </div>
-                    <div>
-                      <dt className="text-gray-500">CCQ</dt>
-                      <dd className="text-gray-200">{r.ccq != null ? Math.round(r.ccq > 100 ? r.ccq / 10 : r.ccq) + '%' : '—'}</dd>
-                    </div>
+                    {r.ccq != null && r.ccq <= 100 ? (
+                      <div>
+                        <dt className="text-gray-500">CCQ</dt>
+                        <dd className="text-gray-200">{r.ccq}%</dd>
+                      </div>
+                    ) : null}
                     <div>
                       <dt className="text-gray-500">Connected</dt>
                       <dd className="text-gray-200">{since(r.connectedSeconds)}</dd>
@@ -241,8 +243,12 @@ export function AccessPointPopup({ deviceId, name, onClose }: { deviceId: number
                       <dd className="text-gray-200">{r.distance != null ? (r.distance >= 1000 ? (r.distance / 1000).toFixed(1) + ' km' : r.distance + ' m') : '—'}</dd>
                     </div>
                     <div>
-                      <dt className="text-gray-500">Rate</dt>
-                      <dd className="text-gray-200">{r.txRate != null ? r.txRate + '/' + (r.rxRate ?? '—') : '—'}</dd>
+                      <dt className="text-gray-500">Link speed</dt>
+                      <dd className="text-gray-200">
+                        {r.txRate != null && r.rxRate != null
+                          ? Math.round(r.txRate / 1e6) + ' / ' + Math.round(r.rxRate / 1e6) + ' Mbps'
+                          : '—'}
+                      </dd>
                     </div>
                   </dl>
                 </li>
