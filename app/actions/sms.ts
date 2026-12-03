@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 
 import { logEvent } from '@/lib/audit'
 import {
-  applyFilters, describeFilters, explainNoMatch, type CustomerFilters, type FilterNames,
+  applyAudience, describeExclusions, describeFilters, explainNoMatch, NO_FILTERS, type CustomerFilters, type FilterNames,
 } from '@/lib/customer-filter'
 import { listMiscCategories, listServicePlans } from '@/lib/data/catalog'
 import { loadEnrichedCustomers, type CustomerListRow } from '@/lib/data/customers'
@@ -372,7 +372,8 @@ function recipientBits(c: CustomerListRow) {
 export async function previewAudience(
   filters: CustomerFilters,
   body: string,
-  route?: string
+  route?: string,
+  exclude: CustomerFilters = NO_FILTERS
 ): Promise<AudiencePreview> {
   const { company } = await requirePermission('send_bulk_sms')
 
@@ -384,7 +385,7 @@ export async function previewAudience(
   const readiness = await channelReadiness(company.id, settings)
   const chosen = bulkRoute(route, settings.routes.bulk, settings.channelsAvailable)
 
-  const matched = applyFilters(customers, filters)
+  const matched = applyAudience(customers, filters, exclude)
 
   const perChannel: Record<Channel, number> = { sms: 0, email: 0 }
   const byReason = new Map<string, number>()
@@ -421,7 +422,7 @@ export async function previewAudience(
       .map(([reason, count]) => ({ reason, count }))
       .sort((a, b) => b.count - a.count),
     estimatedSeconds,
-    audience: describeFilters(filters, names),
+    audience: describeFilters(filters, names) + describeExclusions(exclude, names),
     routeLabel: chosen,
     unavailable: channelsOf(chosen)
       .filter((ch) => !readiness[ch].ready)
@@ -481,7 +482,8 @@ export async function sendBulkSms(
   filters: CustomerFilters,
   body: string,
   route?: string,
-  subject?: string
+  subject?: string,
+  exclude: CustomerFilters = NO_FILTERS
 ): Promise<SendBulkResult> {
   const { company, profile } = await requirePermission('send_bulk_sms')
 
@@ -507,12 +509,12 @@ export async function sendBulkSms(
     return { ok: false, error: 'An email needs a subject line.' }
   }
 
-  const preview = await previewAudience(filters, text, chosen)
+  const preview = await previewAudience(filters, text, chosen, exclude)
   if (preview.sendable === 0) {
     return { ok: false, error: 'No one in this selection can be reached by ' + chosen.replace(/_/g, ' ') + '.' }
   }
 
-  const customers = applyFilters(await loadEnrichedCustomers(company.id), filters)
+  const customers = applyAudience(await loadEnrichedCustomers(company.id), filters, exclude)
 
   // The batch row first. If it fails, nothing is queued — better than messages
   // going out with no record of who sent them or why.

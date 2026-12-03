@@ -76,7 +76,7 @@ const SECTIONS: NavSection[] = [
     heading: 'Messaging',
     requireAny: ['send_bulk_sms'],
     items: [
-      { label: 'Send a Message', href: '/dashboard/messages', icon: 'messageSquare', permission: 'send_bulk_sms' },
+      { label: 'Messaging and Notifications', href: '/dashboard/messages', icon: 'messageSquare', permission: 'send_bulk_sms' },
     ],
   },
   {

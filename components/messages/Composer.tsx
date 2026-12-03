@@ -74,6 +74,7 @@ export function Composer({
 }) {
   const [audience, setAudience] = useState<Audience>('all')
   const [filters, setFilters] = useState<CustomerFilters>(NO_FILTERS)
+  const [exclude, setExclude] = useState<CustomerFilters>(NO_FILTERS)
   const [route, setRoute] = useState<Route>(channelsAvailable ? defaultRoute : 'sms')
   const [to, setTo] = useState('')
   const [subject, setSubject] = useState('')
@@ -113,6 +114,10 @@ export function Composer({
   // ANY change to the audience, the route or the message invalidates a preview
   // that was already confirmed. Leaving a stale count on screen next to a Send
   // button is how somebody messages the wrong 400 people.
+  const patchExclude = (p: Partial<CustomerFilters>) => {
+    setExclude({ ...exclude, ...p })
+    setPreview(null)
+  }
   const patch = (p: Partial<CustomerFilters>) => {
     setFilters({ ...filters, ...p })
     setPreview(null)
@@ -124,16 +129,20 @@ export function Composer({
     setError(null)
     // "Everyone" means every filter empty — the same call the filtered path
     // makes, with nothing to clear first.
-    if (next === 'all') setFilters(NO_FILTERS)
+    if (next === 'all') {
+      setFilters(NO_FILTERS)
+      setExclude(NO_FILTERS)
+    }
   }
 
   const effectiveFilters = audience === 'all' ? NO_FILTERS : filters
+  const effectiveExclude = audience === 'all' ? NO_FILTERS : exclude
 
   function check() {
     setError(null)
     startTransition(async () => {
       try {
-        setPreview(await previewAudience(effectiveFilters, body, route))
+        setPreview(await previewAudience(effectiveFilters, body, route, effectiveExclude))
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not work out who this would go to.')
       }
@@ -145,13 +154,14 @@ export function Composer({
     startTransition(async () => {
       const res = audience === 'direct'
         ? await sendDirectSms(to, body, subject)
-        : await sendBulkSms(effectiveFilters, body, route, subject)
+        : await sendBulkSms(effectiveFilters, body, route, subject, effectiveExclude)
       if (res.ok) {
         setResult(res.message)
         setPreview(null)
         setBody('')
         setSubject('')
         setFilters(NO_FILTERS)
+        setExclude(NO_FILTERS)
         setTo('')
       } else {
         setError(res.error)
@@ -163,6 +173,159 @@ export function Composer({
   const toNum = (v: string) => (v.trim() === '' ? null : Number(v))
 
   const messageReady = Boolean(body.trim()) && unknown.length === 0 && (!wantsSubject || Boolean(subject.trim()))
+
+  // ONE SET OF FIELDS, TWICE: Include narrows (all must match), Exclude
+  // removes (any one match leaves a customer out). Same fields, same meanings
+  // as the customer list (lib/customer-filter.ts#applyAudience).
+  const filterFields = (f: CustomerFilters, set: (p: Partial<CustomerFilters>) => void, idp: string) => (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {accessPoints.length > 0 ? (
+              <div>
+                <label htmlFor={idp + "-ap"} className={label}>Access point</label>
+                <select
+                  id={idp + "-ap"} className={input + ' mt-1'}
+                  value={f.accessPoint}
+                  onChange={(e) => set({ accessPoint: e.target.value })}
+                >
+                  <option value="">Any access point</option>
+                  {accessPoints.map((a) => <option key={a} value={a}>{a}</option>)}
+                </select>
+              </div>
+            ) : null}
+
+            <div>
+              <label htmlFor={idp + "-address"} className={label}>Address</label>
+              <select
+                id={idp + "-address"} className={input + ' mt-1'}
+                value={f.address}
+                onChange={(e) => set({ address: e.target.value })}
+              >
+                <option value="">Anywhere</option>
+                {addresses.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor={idp + "-status"} className={label}>Connection status</label>
+              <select
+                id={idp + "-status"} className={input + ' mt-1'}
+                value={f.status}
+                onChange={(e) => set({ status: e.target.value as CustomerStatus | 'all' })}
+              >
+                <option value="all">Any status</option>
+                {CUSTOMER_STATUSES.map((s) => (
+                  <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+                ))}
+              </select>
+            </div>
+
+            {cutOffDates.length > 0 ? (
+              <div>
+                <label htmlFor={idp + "-cutoff"} className={label}>Cut-off day</label>
+                <select
+                  id={idp + "-cutoff"} className={input + ' mt-1'}
+                  value={num(f.cutOffDate)}
+                  onChange={(e) => set({ cutOffDate: toNum(e.target.value) })}
+                >
+                  <option value="">Any cut-off day</option>
+                  {cutOffDates.map((d) => (
+                    <option key={d} value={d}>Cut-off {d}</option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            {hasBothConnectionTypes ? (
+              <div>
+                <label htmlFor={idp + "-conn"} className={label}>Connection</label>
+                <select
+                  id={idp + "-conn"} className={input + ' mt-1'}
+                  value={f.connectionType ?? ''}
+                  onChange={(e) => set({
+                    connectionType: e.target.value === '' ? null : e.target.value as 'wireless' | 'wired',
+                  })}
+                >
+                  <option value="">Wireless &amp; wired</option>
+                  <option value="wireless">Wireless</option>
+                  <option value="wired">Wired</option>
+                </select>
+              </div>
+            ) : null}
+
+            {miscCategories.length > 0 ? (
+              <div>
+                <label htmlFor={idp + "-category"} className={label}>Category</label>
+                <select
+                  id={idp + "-category"} className={input + ' mt-1'}
+                  value={num(f.miscCategoryId)}
+                  onChange={(e) => set({ miscCategoryId: toNum(e.target.value) })}
+                >
+                  <option value="">Any category</option>
+                  {miscCategories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            {servicePlans.length > 0 ? (
+              <div>
+                <label htmlFor={idp + "-plan"} className={label}>Service plan</label>
+                <select
+                  id={idp + "-plan"} className={input + ' mt-1'}
+                  value={num(f.servicePlanId)}
+                  onChange={(e) => set({ servicePlanId: toNum(e.target.value) })}
+                >
+                  <option value="">Any plan</option>
+                  {servicePlans.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+
+            <div>
+              <label htmlFor={idp + "-expiring"} className={label}>Expiring within</label>
+              <select
+                id={idp + "-expiring"} className={input + ' mt-1'}
+                value={num(f.expiringWithinDays)}
+                onChange={(e) => set({ expiringWithinDays: toNum(e.target.value) })}
+              >
+                <option value="">Any expiry</option>
+                <option value="0">Already expired</option>
+                <option value="3">3 days</option>
+                <option value="7">7 days</option>
+                <option value="14">14 days</option>
+                <option value="30">30 days</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor={idp + "-owing"} className={label}>Owing at least</label>
+              <input
+                id={idp + "-owing"} type="number" min={0} step={100} className={input + ' mt-1'}
+                placeholder="Any balance"
+                value={num(f.owingAtLeast)}
+                onChange={(e) => set({ owingAtLeast: toNum(e.target.value) })}
+              />
+            </div>
+
+            <div>
+              <label htmlFor={idp + "-search"} className={label}>Search</label>
+              <input
+                id={idp + "-search"} className={input + ' mt-1'}
+                placeholder="Name, phone, address, account"
+                value={f.query}
+                onChange={(e) => set({ query: e.target.value })}
+              />
+              <p className="mt-1 text-[11px] text-gray-600">
+                {idp === 'inc'
+                  ? 'Narrows the filters above. It is the usual reason a selection comes to nobody.'
+                  : 'Leaves out anyone whose name, phone, address or account matches.'}
+              </p>
+            </div>
+              </div>
+  )
 
   const audienceChoice = (
     value: Audience, Icon: typeof Users, title: string, hint: string
@@ -250,151 +413,16 @@ export function Composer({
         ) : null}
 
         {audience === 'filters' ? (
-          // The same filters as the customer list, from the same module. A
-          // selection made here means exactly what it means there.
-          <div className="grid gap-3 border-t border-gray-800 pt-3 sm:grid-cols-2 lg:grid-cols-3">
-            {accessPoints.length > 0 ? (
-              <div>
-                <label htmlFor="f-ap" className={label}>Access point</label>
-                <select
-                  id="f-ap" className={input + ' mt-1'}
-                  value={filters.accessPoint}
-                  onChange={(e) => patch({ accessPoint: e.target.value })}
-                >
-                  <option value="">Any access point</option>
-                  {accessPoints.map((a) => <option key={a} value={a}>{a}</option>)}
-                </select>
-              </div>
-            ) : null}
-
+          <div className="space-y-4 border-t border-gray-800 pt-3">
             <div>
-              <label htmlFor="f-address" className={label}>Address</label>
-              <select
-                id="f-address" className={input + ' mt-1'}
-                value={filters.address}
-                onChange={(e) => patch({ address: e.target.value })}
-              >
-                <option value="">Anywhere</option>
-                {addresses.map((a) => <option key={a} value={a}>{a}</option>)}
-              </select>
+              <p className="text-sm font-semibold text-white">Include</p>
+              <p className="mb-2 text-[11px] text-gray-500">Customers who match all of these.</p>
+              {filterFields(filters, patch, 'inc')}
             </div>
-
-            <div>
-              <label htmlFor="f-status" className={label}>Connection status</label>
-              <select
-                id="f-status" className={input + ' mt-1'}
-                value={filters.status}
-                onChange={(e) => patch({ status: e.target.value as CustomerStatus | 'all' })}
-              >
-                <option value="all">Any status</option>
-                {CUSTOMER_STATUSES.map((s) => (
-                  <option key={s} value={s}>{STATUS_LABELS[s]}</option>
-                ))}
-              </select>
-            </div>
-
-            {cutOffDates.length > 0 ? (
-              <div>
-                <label htmlFor="f-cutoff" className={label}>Cut-off day</label>
-                <select
-                  id="f-cutoff" className={input + ' mt-1'}
-                  value={num(filters.cutOffDate)}
-                  onChange={(e) => patch({ cutOffDate: toNum(e.target.value) })}
-                >
-                  <option value="">Any cut-off day</option>
-                  {cutOffDates.map((d) => (
-                    <option key={d} value={d}>Cut-off {d}</option>
-                  ))}
-                </select>
-              </div>
-            ) : null}
-
-            {hasBothConnectionTypes ? (
-              <div>
-                <label htmlFor="f-conn" className={label}>Connection</label>
-                <select
-                  id="f-conn" className={input + ' mt-1'}
-                  value={filters.connectionType ?? ''}
-                  onChange={(e) => patch({
-                    connectionType: e.target.value === '' ? null : e.target.value as 'wireless' | 'wired',
-                  })}
-                >
-                  <option value="">Wireless &amp; wired</option>
-                  <option value="wireless">Wireless</option>
-                  <option value="wired">Wired</option>
-                </select>
-              </div>
-            ) : null}
-
-            {miscCategories.length > 0 ? (
-              <div>
-                <label htmlFor="f-category" className={label}>Category</label>
-                <select
-                  id="f-category" className={input + ' mt-1'}
-                  value={num(filters.miscCategoryId)}
-                  onChange={(e) => patch({ miscCategoryId: toNum(e.target.value) })}
-                >
-                  <option value="">Any category</option>
-                  {miscCategories.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
-            ) : null}
-
-            {servicePlans.length > 0 ? (
-              <div>
-                <label htmlFor="f-plan" className={label}>Service plan</label>
-                <select
-                  id="f-plan" className={input + ' mt-1'}
-                  value={num(filters.servicePlanId)}
-                  onChange={(e) => patch({ servicePlanId: toNum(e.target.value) })}
-                >
-                  <option value="">Any plan</option>
-                  {servicePlans.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-              </div>
-            ) : null}
-
-            <div>
-              <label htmlFor="f-expiring" className={label}>Expiring within</label>
-              <select
-                id="f-expiring" className={input + ' mt-1'}
-                value={num(filters.expiringWithinDays)}
-                onChange={(e) => patch({ expiringWithinDays: toNum(e.target.value) })}
-              >
-                <option value="">Any expiry</option>
-                <option value="0">Already expired</option>
-                <option value="3">3 days</option>
-                <option value="7">7 days</option>
-                <option value="14">14 days</option>
-                <option value="30">30 days</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="f-owing" className={label}>Owing at least</label>
-              <input
-                id="f-owing" type="number" min={0} step={100} className={input + ' mt-1'}
-                placeholder="Any balance"
-                value={num(filters.owingAtLeast)}
-                onChange={(e) => patch({ owingAtLeast: toNum(e.target.value) })}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="f-search" className={label}>Search</label>
-              <input
-                id="f-search" className={input + ' mt-1'}
-                placeholder="Name, phone, address, account"
-                value={filters.query}
-                onChange={(e) => patch({ query: e.target.value })}
-              />
-              <p className="mt-1 text-[11px] text-gray-600">
-                Narrows the filters above. It is the usual reason a selection comes to nobody.
-              </p>
+            <div className="border-t border-gray-800 pt-3">
+              <p className="text-sm font-semibold text-white">Exclude</p>
+              <p className="mb-2 text-[11px] text-gray-500">Leave out anyone who matches any one of these.</p>
+              {filterFields(exclude, patchExclude, 'exc')}
             </div>
           </div>
         ) : null}

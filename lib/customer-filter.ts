@@ -165,6 +165,32 @@ export function applyFilters<T extends FilterableCustomer>(
 }
 
 /**
+ * Include, then exclude. The include filters narrow together (all must
+ * match), exactly as on the customer list. The exclude filters each remove on
+ * their own: a customer matching ANY one of them is left out. "Exclude:
+ * Disconnected, Government" reads as leaving out both, which is what anyone
+ * ticking two exclusions means, not "leave out disconnected government
+ * customers only".
+ */
+export function applyAudience<T extends FilterableCustomer>(
+  rows: T[],
+  include: CustomerFilters,
+  exclude: CustomerFilters = NO_FILTERS
+): T[] {
+  const kept = applyFilters(rows, include)
+  const parts = describeFilterParts(exclude)
+  if (parts.length === 0) return kept
+  const singles = parts.map((p) => ({ ...NO_FILTERS, [p.key]: exclude[p.key] }) as CustomerFilters)
+  return kept.filter((row) => !singles.some((one) => matchesFilters(row, one)))
+}
+
+/** The exclusions in words, for the batch's audience line: "leaving out X, Y". */
+export function describeExclusions(f: CustomerFilters, names: FilterNames = {}): string {
+  const parts = describeFilterParts(f, names)
+  return parts.length ? ', leaving out ' + parts.map((p) => p.text).join(', ') : ''
+}
+
+/**
  * Reads a filter set out of a URL's query string.
  *
  * Shared so the customer list and the messaging page cannot disagree about what

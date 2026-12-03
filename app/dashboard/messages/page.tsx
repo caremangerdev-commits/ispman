@@ -11,7 +11,7 @@ import { CHANNELS } from '@/lib/messaging/routes'
 import { getSchemaCapabilities } from '@/lib/schema'
 import { requirePermission } from '@/lib/session'
 
-export const metadata: Metadata = { title: 'Send a Message · ISPMan' }
+export const metadata: Metadata = { title: 'Messaging and Notifications · ISPMan' }
 
 export default async function MessagesPage() {
   // MANAGER AND ABOVE. The route is gated, not just the nav entry — a cashier
