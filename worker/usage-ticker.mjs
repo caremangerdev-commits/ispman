@@ -145,10 +145,46 @@ async function tick() {
   }
 }
 
+/**
+ * Radios & SNMP, beside the usage pass rather than inside it: reading radios
+ * and turning SNMP on, one radio at a time. Every minute, one call at a time,
+ * so a slow usage pass never holds the radios up.
+ */
+const RADIO_URL = URL_.replace(/\/api\/usage\/poll$/, '/api/radios/tick')
+
+async function radioTick() {
+  try {
+    const res = await fetch(RADIO_URL, {
+      method: 'POST',
+      headers: { 'x-usage-poll-secret': SECRET },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(290_000),
+    })
+    const body = await res.json().catch(() => null)
+    if (!res.ok || !body?.ok) {
+      console.error('[radio-ticker] ' + res.status + ' ' + (body?.error ?? ''))
+      return
+    }
+    if (body.ran || body.read || body.silent) {
+      console.log('[radio-ticker] ' + (body.read ?? 0) + ' read, ' + (body.silent ?? 0) + ' silent, ' + (body.ran ?? 0) + ' turned on')
+    }
+  } catch (err) {
+    console.error('[radio-ticker] ' + (err?.message ?? String(err)))
+  }
+}
+
+async function radioLoop() {
+  while (!stopping) {
+    await radioTick()
+    await sleep(60_000)
+  }
+}
+
 async function main() {
   console.log(
     '[usage-ticker] started, every ' + Math.round(TICK_MS / 1000) + 's against ' + URL_
   )
+  void radioLoop()
   // A first pass at once, so starting the worker is its own test.
   while (!stopping) {
     await tick()
