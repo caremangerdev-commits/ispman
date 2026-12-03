@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 
 import { openAccessPoint, saveRadioPicture } from '@/app/actions/radios'
 import { DeviceIcon } from '@/components/network/DeviceIcon'
-import { Modal } from '@/components/settings/Modal'
+import { Modal, portalTarget } from '@/components/settings/Modal'
 import type { ApView } from '@/lib/network/radio-jobs'
 
 /**
@@ -258,6 +258,6 @@ export function AccessPointPopup({ deviceId, name, onClose }: { deviceId: number
         </div>
       ) : null}
     </Modal>,
-    document.body
+    portalTarget()
   )
 }

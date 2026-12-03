@@ -73,3 +73,12 @@ export function StatusPill({ active }: { active: boolean }) {
     </span>
   )
 }
+
+/**
+ * Where a pop-up opened with createPortal should go. On the white network
+ * pages that is inside the .theme-light wrapper, so the pop-up takes the page's
+ * colours; anywhere else, the body.
+ */
+export function portalTarget(): HTMLElement {
+  return (document.querySelector('.theme-light') as HTMLElement | null) ?? document.body
+}

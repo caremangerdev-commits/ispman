@@ -10,7 +10,7 @@ import {
 } from '@/app/actions/radios'
 import { AccessPointPopup } from '@/components/network/AccessPointPopup'
 import type { InventoryRow, SiteOption, SnmpSummary } from '@/components/network/DeviceManager'
-import { Modal, settingsInput } from '@/components/settings/Modal'
+import { Modal, portalTarget, settingsInput } from '@/components/settings/Modal'
 import type { RadioStep } from '@/lib/network/radio-jobs'
 
 /**
@@ -80,7 +80,7 @@ export function SnmpLine({ snmp, deviceId, name }: { snmp: SnmpSummary; deviceId
             <Modal title={'Manage ' + (name ?? 'radio')} onClose={() => setOpen(false)}>
               <ManageForm deviceId={deviceId} note={snmp.note} />
             </Modal>,
-            document.body
+            portalTarget()
           )
           : null}
       </>
