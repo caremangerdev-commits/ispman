@@ -152,6 +152,8 @@ const TITLES: { match: RegExp; title: string }[] = [
   { match: /^\/dashboard\/leads\/[^/]+$/, title: 'Prospect' },
   { match: /^\/dashboard\/leads$/, title: 'Prospects' },
   { match: /^\/dashboard\/checkoff/, title: 'Checkoff' },
+  { match: /^\/dashboard\/messages\/[^/]+$/, title: 'Message' },
+  { match: /^\/dashboard\/messages$/, title: 'Messaging and Notifications' },
   { match: /^\/dashboard\/billing-runs\/[^/]+$/, title: 'Billing Run' },
   { match: /^\/dashboard\/billing-runs$/, title: 'Billing Runs' },
   // Named individually rather than all reading "Settings". The header bar is
@@ -166,6 +168,7 @@ const TITLES: { match: RegExp; title: string }[] = [
   { match: /^\/dashboard\/settings\/misc-categories$/, title: 'Misc Categories' },
   { match: /^\/dashboard\/settings\/users$/, title: 'Users' },
   { match: /^\/dashboard\/settings\/tunnels$/, title: 'Router Tunnels' },
+  { match: /^\/dashboard\/settings\/activity$/, title: 'Activity Log' },
   { match: /^\/dashboard\/settings/, title: 'Settings' },
   { match: /^\/dashboard$/, title: 'Dashboard' },
 ]
