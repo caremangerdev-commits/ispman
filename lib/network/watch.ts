@@ -57,14 +57,26 @@ export async function watchDevices(): Promise<DeviceWatchSummary> {
   const asked = new Set<number>()
 
   for (const router of targets) {
-    const mine = devices
-      .filter(
-        (d) =>
-          d.company_id === router.companyId &&
-          !answered.has(d.id) &&
-          (d.found_via === router.tunnelId || d.found_via === null)
-      )
-      .slice(0, PER_ROUTER)
+    const all = devices.filter(
+      (d) =>
+        d.company_id === router.companyId &&
+        !answered.has(d.id) &&
+        (d.found_via === router.tunnelId || d.found_via === null)
+    )
+    // THE NETWORK'S OWN GEAR FIRST, EVERY PASS. Taking the first 80 by id left
+    // a router with 108 devices never checking the last ones added, which at
+    // West Central were all its access points and backhauls (3 Dec 2026). APs,
+    // backhauls, switches and routers are always asked; customer radios fill
+    // what is left, a fresh share each pass.
+    const gear = all.filter((d) => ALERT_KINDS.has(d.kind)).slice(0, PER_ROUTER)
+    const rest = all.filter((d) => !ALERT_KINDS.has(d.kind))
+    const room = PER_ROUTER - gear.length
+    // A fresh random pick each pass: no turn order to fall into step with the
+    // poll's own timing, and every radio is reached within a few passes.
+    const others = rest.length > room
+      ? rest.map((d) => ({ d, k: Math.random() })).sort((x, y) => x.k - y.k).slice(0, Math.max(0, room)).map((x) => x.d)
+      : rest
+    const mine = gear.concat(others)
     if (mine.length === 0) continue
     try {
       await withRouter(target(router), async (session) => {
