@@ -111,27 +111,51 @@ export async function addExtraLogin(
   companyId: number,
   by: number | null,
   input: { label: string; user: string; password: string; port: number }
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; id: number | null } | { ok: false; error: string }> {
   const user = input.user.trim()
   if (!/^[A-Za-z0-9_.@-]{1,32}$/.test(user)) return { ok: false, error: 'Enter the login name.' }
   if (!input.password) return { ok: false, error: 'Enter the password.' }
   if (!Number.isInteger(input.port) || input.port < 1 || input.port > 65535) {
     return { ok: false, error: 'The SSH port is a number from 1 to 65535 (usually 22).' }
   }
+  // The same login typed again (say, from two radios' Manage boxes) is the one
+  // already saved, not a second copy. The main login counts too: id null.
+  const main = await fullLogin(companyId)
+  if (main && main.user === user && main.password === input.password && main.port === input.port) {
+    return { ok: true, id: null }
+  }
+  for (const r of await extraRows(companyId)) {
+    if (r.ssh_user === user && r.ssh_port === input.port && decryptSecret(r.ssh_secret) === input.password) {
+      return { ok: true, id: r.id }
+    }
+  }
   try {
-    const { error } = await tenantClient().from('radio_extra_logins').insert({
-      company_id: companyId,
-      label: cleanCfgValue(input.label, 40) || user,
-      ssh_user: user,
-      ssh_secret: encryptSecret(input.password),
-      ssh_port: input.port,
-      created_by: by,
-    })
+    const { data, error } = await tenantClient()
+      .from('radio_extra_logins')
+      .insert({
+        company_id: companyId,
+        label: cleanCfgValue(input.label, 40) || user,
+        ssh_user: user,
+        ssh_secret: encryptSecret(input.password),
+        ssh_port: input.port,
+        created_by: by,
+      })
+      .select('id')
+      .single()
     if (error) return { ok: false, error: 'Could not save: ' + error.message }
+    return { ok: true, id: (data as { id: number }).id }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Could not encrypt the login.' }
   }
-  return { ok: true }
+}
+
+/** Which login a radio should be tried with first (null: the main one). */
+export async function rememberLogin(companyId: number, deviceId: number, loginId: number | null): Promise<void> {
+  await tenantClient()
+    .from('network_devices')
+    .update({ radio_login_id: loginId })
+    .eq('company_id', companyId)
+    .eq('id', deviceId)
 }
 
 export async function removeExtraLogin(companyId: number, id: number): Promise<boolean> {

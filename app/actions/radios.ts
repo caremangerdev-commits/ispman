@@ -6,7 +6,7 @@ import { logEvent } from '@/lib/audit'
 import { secretStorageReady } from '@/lib/crypto'
 import {
   addExtraLogin, apView, cancelWaiting, checkOneRadio, enableOneRadio, listExtraLogins, queueRadios, radioLoginSummary,
-  recentJobs, removeExtraLogin, saveRadioLogin, savePicture,
+  recentJobs, rememberLogin, removeExtraLogin, saveRadioLogin, savePicture,
   type ApView, type ExtraLoginSummary, type RadioJob, type RadioLoginSummary, type RadioStep,
 } from '@/lib/network/radio-jobs'
 import { can } from '@/lib/permissions'
@@ -195,4 +195,51 @@ export async function saveRadioPicture(model: string, image: string | null): Pro
   if (!session) return { ok: false, error: 'You do not have permission to change pictures.' }
   const res = await savePicture(session.company.id, session.profile.id, model, image)
   return res.ok ? { ok: true, message: 'Saved.' } : res
+}
+
+/**
+ * "Manage" on a radio that did not connect: the login and SSH port that work
+ * on THIS radio, typed by staff. Saved as one of the other logins (or matched
+ * to one already saved), remembered for this radio, and SNMP turned on now.
+ */
+export async function fixRadio(input: {
+  deviceId: number
+  user: string
+  password: string
+  port: number
+}): Promise<TurnOnResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to manage radios.' }
+  const { data } = await tenantClient()
+    .from('network_devices')
+    .select('name')
+    .eq('company_id', session.company.id)
+    .eq('id', input.deviceId)
+    .maybeSingle()
+  const name = (data as { name: string } | null)?.name
+  if (!name) return { ok: false, error: 'That device is not on your list.' }
+  const saved = await addExtraLogin(session.company.id, session.profile.id, {
+    label: 'For ' + name,
+    user: input.user,
+    password: input.password,
+    port: Number(input.port),
+  })
+  if (!saved.ok) return saved
+  await rememberLogin(session.company.id, input.deviceId, saved.id)
+  const step = await enableOneRadio(session.company.id, input.deviceId)
+  await tenantClient().from('radio_snmp_jobs').insert({
+    company_id: session.company.id,
+    device_id: input.deviceId,
+    status: step.outcome === 'checked' ? 'done' : step.outcome,
+    result: step.message,
+    created_by: session.profile.id,
+    done_at: new Date().toISOString(),
+  })
+  await logEvent({
+    type: 'radio_snmp',
+    tag: '[network]',
+    details: 'SNMP on ' + name + ' with a login entered for it: ' + step.message + ' | by=' + session.profile.email,
+  })
+  revalidatePath(PATH)
+  return { ok: true, message: step.message, step }
 }

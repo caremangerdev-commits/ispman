@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import {
-  addExtraLoginAction, cancelRadioJobs, checkRadioAction, loadRadioPanel, removeExtraLoginAction, saveRadioLoginAction,
+  addExtraLoginAction, cancelRadioJobs, checkRadioAction, fixRadio, loadRadioPanel, removeExtraLoginAction, saveRadioLoginAction,
   turnOnSnmp,
   type RadioPanelData,
 } from '@/app/actions/radios'
@@ -64,6 +65,24 @@ export function SnmpLine({ snmp, deviceId, name }: { snmp: SnmpSummary; deviceId
           <SnmpText snmp={snmp} />
         </button>
         {open ? <AccessPointPopup deviceId={deviceId} name={name ?? 'Access point'} onClose={() => setOpen(false)} /> : null}
+      </>
+    )
+  }
+  if (snmp.state === 'failed' && deviceId) {
+    return (
+      <>
+        <span className="flex flex-wrap items-center gap-2">
+          <SnmpText snmp={snmp} />
+          <button type="button" onClick={() => setOpen(true)} className={small}>Manage</button>
+        </span>
+        {open
+          ? createPortal(
+            <Modal title={'Manage ' + (name ?? 'radio')} onClose={() => setOpen(false)}>
+              <ManageForm deviceId={deviceId} note={snmp.note} />
+            </Modal>,
+            document.body
+          )
+          : null}
       </>
     )
   }
@@ -162,6 +181,71 @@ function LoginForm({ data, onSaved }: { data: Extract<RadioPanelData, { ok: true
       <div className="flex justify-end">
         <button type="button" onClick={() => void save()} disabled={busy || !user} className={primary}>
           {busy ? 'Saving…' : 'Save login'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The login and SSH port for one radio that did not connect. Saved as one of
+ * the other logins, remembered for this radio, and SNMP turned on straight
+ * away.
+ */
+function ManageForm({ deviceId, note, onDone }: { deviceId: number; note: string | null; onDone?: (ok: boolean) => void }) {
+  const [user, setUser] = useState('')
+  const [password, setPassword] = useState('')
+  const [port, setPort] = useState('22')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const go = async () => {
+    setBusy(true)
+    setResult(null)
+    try {
+      const res = await fixRadio({ deviceId, user, password, port: Number(port) })
+      const ok = res.ok && res.step?.outcome === 'done'
+      setResult({ ok, text: res.ok ? res.message : res.error })
+      if (ok) setPassword('')
+      onDone?.(ok)
+    } catch {
+      setResult({ ok: false, text: 'Could not reach ISPMan. Reload the page and try again.' })
+    }
+    setBusy(false)
+  }
+
+  return (
+    <div className="space-y-3">
+      {note ? <p className="text-xs text-red-300">Last try: {note}</p> : null}
+      <p className="text-xs text-gray-500">
+        The login and SSH port that work on this radio. ISPMan keeps them encrypted, uses them for this radio from now on,
+        and tries them on other radios that refuse the main login.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div>
+          <label className={label} htmlFor={'m-user-' + deviceId}>Login name</label>
+          <input id={'m-user-' + deviceId} value={user} onChange={(e) => setUser(e.target.value)} className={settingsInput} autoComplete="off" />
+        </div>
+        <div>
+          <label className={label} htmlFor={'m-pass-' + deviceId}>Password</label>
+          <input id={'m-pass-' + deviceId} type="password" value={password} onChange={(e) => setPassword(e.target.value)} className={settingsInput} autoComplete="new-password" />
+        </div>
+        <div>
+          <label className={label} htmlFor={'m-port-' + deviceId}>SSH port</label>
+          <input id={'m-port-' + deviceId} inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/[^0-9]/g, ''))} className={settingsInput} />
+        </div>
+      </div>
+      <p className="text-[11px] text-gray-500">
+        Still refused with the right login? On the radio’s own page, Services, tick SSH Server and save.
+      </p>
+      {result ? (
+        <p className={'rounded-lg px-3 py-2 text-xs ' + (result.ok ? 'bg-emerald-950/40 text-emerald-300' : 'bg-red-950/30 text-red-300')}>
+          {result.text}
+        </p>
+      ) : null}
+      <div className="flex justify-end">
+        <button type="button" onClick={() => void go()} disabled={busy || !user || !password || !port} className={primary}>
+          {busy ? 'Trying, about half a minute…' : 'Save and turn on SNMP'}
         </button>
       </div>
     </div>
@@ -269,6 +353,7 @@ export function RadioSnmpPanel({
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [checks, setChecks] = useState<Map<number, RadioStep | 'busy'>>(new Map())
   const [confirm, setConfirm] = useState<'now' | 'tonight' | null>(null)
+  const [managing, setManaging] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -400,8 +485,10 @@ export function RadioSnmpPanel({
                       {radios.map((r) => {
                         const id = r.deviceId as number
                         const c = checks.get(id)
+                        const needsHelp = r.snmp?.state !== 'on' && (r.snmp?.state === 'failed' || (c && c !== 'busy' && c.outcome !== 'checked'))
                         return (
-                          <tr key={id} className="border-t border-gray-800 first:border-t-0 align-top">
+                          <Fragment key={id}>
+                          <tr className="border-t border-gray-800 first:border-t-0 align-top">
                             <td className="px-3 py-2">
                               <input type="checkbox" aria-label={'Pick ' + r.name} checked={picked.has(id)} onChange={() => toggle(id)} />
                             </td>
@@ -427,11 +514,26 @@ export function RadioSnmpPanel({
                               )}
                             </td>
                             <td className="px-3 py-2 text-right">
-                              <button type="button" onClick={() => void check(id)} disabled={c === 'busy'} className={small}>
-                                {c === 'busy' ? 'Checking…' : 'Check login'}
-                              </button>
+                              <span className="flex justify-end gap-1.5">
+                                {needsHelp ? (
+                                  <button type="button" onClick={() => setManaging(managing === id ? null : id)} className={small}>
+                                    {managing === id ? 'Close' : 'Manage'}
+                                  </button>
+                                ) : null}
+                                <button type="button" onClick={() => void check(id)} disabled={c === 'busy'} className={small}>
+                                  {c === 'busy' ? 'Checking…' : 'Check login'}
+                                </button>
+                              </span>
                             </td>
                           </tr>
+                          {managing === id ? (
+                            <tr>
+                              <td colSpan={4} className="bg-gray-950/60 px-3 py-3">
+                                <ManageForm deviceId={id} note={r.snmp?.note ?? (c && c !== 'busy' ? c.message : null)} />
+                              </td>
+                            </tr>
+                          ) : null}
+                          </Fragment>
                         )
                       })}
                     </tbody>
