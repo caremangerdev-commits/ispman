@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle, Check, Copy, KeyRound, Plus, Terminal, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Ban, Check, Copy, KeyRound, Plus, Terminal, Trash2, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useRef, useState } from 'react'
 import { useFormStatus } from 'react-dom'
@@ -10,6 +10,7 @@ import {
   showRouterTunnelConfig,
   type TunnelActionResult,
 } from '@/app/actions/tunnels'
+import { CutoffPanel } from '@/components/settings/CutoffPanel'
 import { settingsInput } from '@/components/settings/Modal'
 import type { TunnelStatus } from '@/lib/tunnels/status'
 import {
@@ -722,6 +723,7 @@ function RouterRow({
   onContinue: (id: number) => void
 }) {
   const [panel, setPanel] = useState<Panel>(null)
+  const [cutoffOpen, setCutoffOpen] = useState(false)
   const toggle = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p))
   const revoked = tunnel.revokedText !== null
   const finished = tunnel.hasKey && tunnel.status === 'up'
@@ -778,6 +780,12 @@ function RouterRow({
                 </button>
               </>
             ) : null}
+            {finished ? (
+              <button type="button" onClick={() => setCutoffOpen(true)} className={smallButton}>
+                <Ban className="h-3 w-3" aria-hidden />
+                Disconnected page
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => toggle('revoke')}
@@ -795,6 +803,7 @@ function RouterRow({
       {panel === 'commands' ? <CommandsPanel key="commands" id={tunnel.id} /> : null}
       {panel === 'replace' ? <ReplaceKeyPanel key="replace" id={tunnel.id} /> : null}
       {panel === 'revoke' ? <RevokePanel key="revoke" id={tunnel.id} name={tunnel.name} /> : null}
+      {cutoffOpen ? <CutoffPanel tunnelId={tunnel.id} name={tunnel.name} onClose={() => setCutoffOpen(false)} /> : null}
     </li>
   )
 }
