@@ -10,6 +10,7 @@ import { SavedSetups, SignalLevelsSection } from '@/components/network/OltSettin
 import { oltFeatures, type SettingKind } from '@/lib/olt/features'
 import type { SignalLevels } from '@/lib/olt/signal-levels'
 import type { OltChangePlan, OltConfigChange, OltInfo, OltUplink } from '@/lib/olt/types'
+import { DEFAULT_TIME_ZONE, formatInstant } from '@/lib/format'
 
 /**
  * The OLT's own settings, changed from ISPMan.
@@ -662,7 +663,7 @@ export function OltSettings({
               <span>
                 <span className={'text-sm ' + (c.undone ? 'text-gray-500 line-through' : 'text-gray-100')}>{c.summary}</span>
                 <span className="block text-xs text-gray-500">
-                  {new Date(c.madeAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                  {formatInstant(c.madeAt, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
                   {c.madeBy ? ' · ' + c.madeBy : ''}
                   {c.undone ? ' · undone' : ''}
                 </span>

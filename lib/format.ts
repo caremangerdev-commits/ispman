@@ -121,7 +121,7 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
 /** "just now", "12m ago", "3h ago", "2d ago", then an absolute date. */
-export function timeAgo(input: string | Date | null | undefined): string {
+export function timeAgo(input: string | Date | null | undefined, timeZone?: string): string {
   if (!input) return '—'
   const then = new Date(input).getTime()
   if (!Number.isFinite(then)) return '—'
@@ -131,22 +131,91 @@ export function timeAgo(input: string | Date | null | undefined): string {
   if (diff < HOUR) return Math.floor(diff / MINUTE) + 'm ago'
   if (diff < DAY) return Math.floor(diff / HOUR) + 'h ago'
   if (diff < 7 * DAY) return Math.floor(diff / DAY) + 'd ago'
-  return new Date(input).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric' })
+  return formatInstant(input, timeZone, { month: 'short', day: 'numeric' })
 }
 
-/** "Today" / "Yesterday" / "12 Mar" — for payment rows. */
-export function formatRelativeDate(input: string | Date | null | undefined): string {
+/**
+ * "Today" / "Yesterday" / "12 Mar" — for payment rows.
+ *
+ * `timeZone` is the company's. Without it the day boundary is the PROCESS's
+ * midnight, which on the UTC server is 7:00 PM in Jamaica — so an evening
+ * payment was labelled with tomorrow's day. Server components must pass it.
+ */
+export function formatRelativeDate(
+  input: string | Date | null | undefined,
+  timeZone: string = DEFAULT_TIME_ZONE
+): string {
   if (!input) return '—'
   const d = new Date(input)
   if (!Number.isFinite(d.getTime())) return '—'
 
-  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
-  const days = Math.round((startOf(new Date()) - startOf(d)) / DAY)
+  const dayOf = (x: Date) => {
+    if (timeZone) {
+      const p = dateOnlyParts(instantToDateOnly(x, timeZone))
+      if (p) return Date.UTC(p.year, p.month - 1, p.day)
+    }
+    return Date.UTC(x.getFullYear(), x.getMonth(), x.getDate())
+  }
+  const days = Math.round((dayOf(new Date()) - dayOf(d)) / DAY)
 
   if (days === 0) return 'Today'
   if (days === 1) return 'Yesterday'
   if (days < 7) return days + ' days ago'
-  return d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' })
+  return d.toLocaleDateString(LOCALE, {
+    day: 'numeric', month: 'short', ...(timeZone ? { timeZone } : {}),
+  })
+}
+
+/** Used only when a company has no zone saved. */
+export const DEFAULT_TIME_ZONE = 'America/Jamaica'
+
+/**
+ * An INSTANT formatted on the company's clock, with whatever fields the caller
+ * wants. The general form of formatDateTime, for screens with their own layout.
+ *
+ * THE RULE: any timestamptz shown with a time of day goes through here (or
+ * formatDateTime) with the company's zone. A bare toLocaleString() on the
+ * server prints UTC — five hours ahead of Jamaica.
+ */
+export function formatInstant(
+  input: string | Date | null | undefined,
+  timeZone: string | null | undefined,
+  options: Intl.DateTimeFormatOptions,
+  locale: string = LOCALE
+): string {
+  if (!input) return '—'
+  const d = new Date(input)
+  if (!Number.isFinite(d.getTime())) return '—'
+  try {
+    return d.toLocaleString(locale, { ...options, timeZone: timeZone || DEFAULT_TIME_ZONE })
+  } catch {
+    // Unknown zone name: fall back rather than break the page.
+    return d.toLocaleString(locale, { ...options, timeZone: DEFAULT_TIME_ZONE })
+  }
+}
+
+/**
+ * The first and last instants of a calendar-date range in a named zone, as ISO
+ * strings for a timestamptz filter. `from + 'T00:00:00'` with no offset is read
+ * as UTC by the database, which cut each day at 7:00 PM Jamaica time.
+ */
+export function zonedDayBounds(
+  from: string | null | undefined,
+  to: string | null | undefined,
+  timeZone: string
+): { start: string | null; end: string | null } {
+  const start = from ? zonedDateTime(from, '00:00', timeZone) : null
+  let end: Date | null = null
+  if (to) {
+    const p = dateOnlyParts(to)
+    if (p) {
+      const next = new Date(Date.UTC(p.year, p.month - 1, p.day + 1))
+      const nextYmd = next.toISOString().slice(0, 10)
+      const nextStart = zonedDateTime(nextYmd, '00:00', timeZone)
+      end = nextStart ? new Date(nextStart.getTime() - 1) : null
+    }
+  }
+  return { start: start ? start.toISOString() : null, end: end ? end.toISOString() : null }
 }
 
 /**
@@ -167,10 +236,10 @@ export function formatDateTime(
   if (!input) return '—'
   const d = new Date(input)
   if (!Number.isFinite(d.getTime())) return '—'
-  return d.toLocaleString(LOCALE, {
+  // No zone named: the company default, never the server's UTC.
+  return formatInstant(d, timeZone, {
     day: 'numeric', month: 'short', year: 'numeric',
     hour: 'numeric', minute: '2-digit',
-    ...(timeZone ? { timeZone } : {}),
   })
 }
 
@@ -379,6 +448,28 @@ export function fullName(
 }
 
 /**
+ * A radcheck Expiration ("05 Jan 2027 13:00") as the company's own clock reads
+ * it ("Jan 5, 2027, 8:00 AM").
+ *
+ * radcheck holds wall-clock text on the RADIUS box's clock, which is UTC (see
+ * lib/radius/format.ts#applyExpiryClock), so the stored 13:00 IS 8:00 AM in
+ * Jamaica. Shown raw it looked like a 1 PM cut-off. Anything not in that
+ * shape is returned untouched.
+ */
+export function radiusExpiryForDisplay(value: string, timeZone: string = DEFAULT_TIME_ZONE): string {
+  const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+  const m = /^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/.exec(value.trim())
+  if (!m) return value
+  const month = months.indexOf(m[2].toLowerCase())
+  if (month === -1) return value
+  const at = new Date(Date.UTC(Number(m[3]), month, Number(m[1]), Number(m[4] ?? 0), Number(m[5] ?? 0)))
+  if (!Number.isFinite(at.getTime())) return value
+  return formatInstant(at, timeZone, {
+    day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
+  })
+}
+
+/**
  * Turns a structured audit-log detail into something a person can read.
  *
  * The `log.details` column deliberately stores a machine-parseable record of
@@ -396,7 +487,11 @@ export function fullName(
  * be invisible on the tenant's own activity log — worse than not marking at
  * all, and invisible on exactly the writes an ISP most needs the truth about.
  */
-export function humaniseLogDetail(details: string | null | undefined): string {
+export function humaniseLogDetail(
+  details: string | null | undefined,
+  /** The company's zone, for the expiry time in network-access lines. */
+  timeZone: string = DEFAULT_TIME_ZONE
+): string {
   if (!details) return ''
 
   // Marker stripped from the text that gets rewritten, then re-attached to
@@ -492,7 +587,7 @@ export function humaniseLogDetail(details: string | null | undefined): string {
   }
 
   const until =
-    newExpiry && action !== 'disconnect' ? ' until ' + newExpiry : ''
+    newExpiry && action !== 'disconnect' ? ' until ' + radiusExpiryForDisplay(newExpiry, timeZone) : ''
 
   return attribute(subject + ' ' + verb + until + (who ? ', by ' + who : ''))
 }

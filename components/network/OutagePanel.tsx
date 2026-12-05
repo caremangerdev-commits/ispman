@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 
 import { loadOutages, notifyOutage, type PonOutage } from '@/app/actions/olts'
+import { DEFAULT_TIME_ZONE, formatInstant } from '@/lib/format'
 
 /**
  * PON ports that went down on this OLT, and who was on them.
@@ -21,7 +22,7 @@ const DEFAULT_MESSAGE =
 
 const portName = (p: string) => 'PON ' + (p.split(/[^0-9]+/).filter(Boolean).pop() ?? p)
 const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  formatInstant(iso, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 function lasted(from: string, to: string | null, nowMs: number): string {
   const mins = Math.max(0, Math.round(((to ? new Date(to).getTime() : nowMs) - new Date(from).getTime()) / 60000))
   if (mins < 60) return mins + ' min'

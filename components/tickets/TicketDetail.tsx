@@ -13,7 +13,7 @@ import { GpsField } from '@/components/ui/GpsField'
 import { GpsLink } from '@/components/ui/GpsLink'
 import type { AgentOption } from '@/lib/data/checkoff'
 import type { TicketDetail as TicketDetailRow } from '@/lib/data/tickets'
-import { fullName } from '@/lib/format'
+import { DEFAULT_TIME_ZONE, formatInstant, fullName } from '@/lib/format'
 import { hasGps } from '@/lib/gps'
 import type { Role } from '@/lib/permissions'
 import { ticketRights } from '@/lib/ticket-rules'
@@ -26,7 +26,7 @@ const inputCls =
 
 const dateTimeFmt = (iso: string | null) =>
   iso
-    ? new Date(iso).toLocaleString('en-US', {
+    ? formatInstant(iso, DEFAULT_TIME_ZONE, {
         day: 'numeric', month: 'short', year: 'numeric',
         hour: '2-digit', minute: '2-digit',
       })

@@ -12,7 +12,8 @@ import {
   PAYMENT_METHOD_LABELS, listAgents,
 } from '@/lib/data/checkoff'
 import { getSchemaCapabilities } from '@/lib/schema'
-import { formatCurrency, formatRelativeDate } from '@/lib/format'
+import { getGeneralSettings } from '@/lib/data/company'
+import { formatCurrency, formatInstant, formatRelativeDate } from '@/lib/format'
 import { can } from '@/lib/permissions'
 import { requirePermission } from '@/lib/session'
 
@@ -56,7 +57,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<'/dashboa
   const category = one(sp.category) ?? ''
   const page = Math.max(1, Number(one(sp.page) ?? '1') || 1)
 
-  const [result, caps, agentList, miscCategories, symbol] = await Promise.all([
+  const [result, caps, agentList, miscCategories, symbol, settings] = await Promise.all([
     listPayments({
       companyId: company.id,
       from, to, type, query, agent, checked, category, page, perPage: PER_PAGE,
@@ -65,6 +66,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<'/dashboa
     listAgents(company.id),
     listMiscCategories(company.id),
     companySymbol(company.id),
+    getGeneralSettings(company.id),
   ])
 
   const agentNames = [...new Set(agentList.map((a) => a.name))].sort()
@@ -186,13 +188,13 @@ export default async function PaymentsPage({ searchParams }: PageProps<'/dashboa
                       href={'/dashboard/payments/' + p.id}
                       className="block font-medium text-gray-300 transition hover:text-blue-400"
                     >
-                      {new Date(p.payment_date).toLocaleString('en-US', {
+                      {formatInstant(p.payment_date, settings.timezone, {
                         day: 'numeric', month: 'short', year: 'numeric',
                         hour: 'numeric', minute: '2-digit', hour12: true,
                       })}
                     </Link>
                     <span className="text-[11px] text-gray-600">
-                      {formatRelativeDate(p.payment_date)}
+                      {formatRelativeDate(p.payment_date, settings.timezone)}
                     </span>
                   </td>
                   <td className="px-4 py-2.5">

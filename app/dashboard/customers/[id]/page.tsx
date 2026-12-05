@@ -32,7 +32,7 @@ import {
 import {
   getCustomer, getCustomerPayments, getCustomerTickets,
 } from '@/lib/data/customers'
-import { formatCurrency, fullName, instantToDateOnly, timeAgo } from '@/lib/format'
+import { formatCurrency, formatInstant, fullName, instantToDateOnly, timeAgo } from '@/lib/format'
 import { prepaidCalendarFor } from '@/lib/data/prepaid-calendar'
 import { can } from '@/lib/permissions'
 import { getRadiusStatus } from '@/lib/radius/client'
@@ -310,7 +310,7 @@ export default async function CustomerDetailPage({
               <li key={p.id} className="px-4 py-3">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-sm text-gray-300">
-                    {new Date(p.payment_date).toLocaleDateString('en-US', {
+                    {formatInstant(p.payment_date, settings.timezone, {
                       day: 'numeric', month: 'short', year: 'numeric',
                     })}
                   </span>
@@ -370,7 +370,7 @@ export default async function CustomerDetailPage({
                 {payments.map((p) => (
                   <tr key={p.id} className="transition hover:bg-gray-800/40">
                     <td className="px-5 py-2 text-gray-300">
-                      {new Date(p.payment_date).toLocaleDateString('en-US', {
+                      {formatInstant(p.payment_date, settings.timezone, {
                         day: 'numeric', month: 'short', year: 'numeric',
                       })}
                     </td>

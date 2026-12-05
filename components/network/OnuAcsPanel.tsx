@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react'
 
 import { onuAcsAction, onuAcsStatus, type OnuAcsStatus } from '@/app/actions/olts'
 import { Modal } from '@/components/settings/Modal'
+import { DEFAULT_TIME_ZONE, formatInstant } from '@/lib/format'
 
 const small = 'rounded-md border border-gray-700 px-2.5 py-1 text-xs text-gray-200 hover:bg-gray-800 disabled:opacity-50'
 
 function when(iso: string | null): string {
   if (!iso) return 'never'
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
+  return Number.isNaN(d.getTime()) ? iso : formatInstant(d, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 /** What ISPMan's ACS knows of one ONU, in a pop-up from its row. */

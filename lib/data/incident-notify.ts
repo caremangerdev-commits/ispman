@@ -4,6 +4,7 @@ import { affectedCustomers, type Incident } from '@/lib/data/incidents'
 import { getSmsSettings } from '@/lib/data/sms'
 import { channelReadiness, enqueueForRoute } from '@/lib/messaging/enqueue'
 import { tenantClient } from '@/lib/supabase/tenant'
+import { DEFAULT_TIME_ZONE, formatInstant } from '@/lib/format'
 
 /**
  * Telling customers about an outage, on open and on restore. Shared by the
@@ -16,9 +17,10 @@ function whenLabel(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso)
   if (!Number.isFinite(d.getTime())) return ''
-  return new Intl.DateTimeFormat('en-GB', {
+  // Customers read this as their own clock, not the server's UTC.
+  return formatInstant(d, DEFAULT_TIME_ZONE, {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-  }).format(d)
+  }, 'en-GB')
 }
 
 async function outageSmsEnabled(companyId: number): Promise<boolean> {

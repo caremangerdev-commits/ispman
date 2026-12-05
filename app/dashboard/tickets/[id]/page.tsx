@@ -12,6 +12,7 @@ import { can } from '@/lib/permissions'
 import { getSchemaCapabilities } from '@/lib/schema'
 import { requirePermission } from '@/lib/session'
 import { ticketRights } from '@/lib/ticket-rules'
+import { DEFAULT_TIME_ZONE, formatInstant } from '@/lib/format'
 
 export const metadata: Metadata = { title: 'Ticket · ISPMan' }
 
@@ -42,7 +43,7 @@ export default async function TicketDetailPage({
   const mayReply = ticketRights(profile.role, profile.id, ticket).reply
 
   const fmt = (v: string) =>
-    new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(v))
+    formatInstant(v, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }, 'en-GB')
 
   return (
     <div className="space-y-4">

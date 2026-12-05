@@ -28,9 +28,7 @@ import { useMoney } from '@/components/money/Currency'
 import { GpsField } from '@/components/ui/GpsField'
 import { GpsLink } from '@/components/ui/GpsLink'
 import { MacAddressInput } from '@/components/ui/MacAddressInput'
-import {
-  daysUntilDateOnly, formatDateOnly, timeAgo,
-} from '@/lib/format'
+import { daysUntilDateOnly, DEFAULT_TIME_ZONE, formatDateOnly, formatInstant, timeAgo } from '@/lib/format'
 import { can, type Role } from '@/lib/permissions'
 import { ChannelOptOut, SmsOptOut } from '@/components/customers/SmsOptOut'
 // From format.ts, not client.ts: this is a client component and client.ts
@@ -1077,7 +1075,7 @@ export function CustomerDetail({
               value={
                 radius.lastSeen ? (
                   <span className={radius.online ? 'text-green-400' : undefined}>
-                    {new Date(radius.lastSeen).toLocaleString()}
+                    {formatInstant(radius.lastSeen, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
                     {radius.online ? ' (online now)' : ''}
                   </span>
                 ) : (

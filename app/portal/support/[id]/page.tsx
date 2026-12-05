@@ -9,6 +9,7 @@ import { getPortalBrand } from '@/lib/portal/brand'
 import { getPortalCompany } from '@/lib/portal/context'
 import { getPortalSession } from '@/lib/portal/session'
 import { getSchemaCapabilities } from '@/lib/schema'
+import { DEFAULT_TIME_ZONE, formatInstant } from '@/lib/format'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,7 +18,7 @@ const STATUS: Record<string, string> = { open: 'Open', in_progress: 'In progress
 function fmtWhen(value: string): string {
   const d = new Date(value)
   if (!Number.isFinite(d.getTime())) return value
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d)
+  return formatInstant(d, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }, 'en-GB')
 }
 
 export default async function TicketThreadPage(props: { params: Promise<{ id: string }> }) {

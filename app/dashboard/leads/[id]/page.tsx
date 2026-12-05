@@ -8,7 +8,7 @@ import { LeadActions } from '@/components/leads/LeadActions'
 import { listServicePlans } from '@/lib/data/catalog'
 import { companySymbol } from '@/lib/data/currency'
 import { accuracyLabel, getLead, mapLink } from '@/lib/data/leads'
-import { formatCurrency } from '@/lib/format'
+import { DEFAULT_TIME_ZONE, formatCurrency, formatInstant } from '@/lib/format'
 import { can } from '@/lib/permissions'
 import { requirePermission } from '@/lib/session'
 
@@ -24,7 +24,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 const fmtWhen = (value: string) =>
-  new Date(value).toLocaleString('en-US', {
+  formatInstant(value, DEFAULT_TIME_ZONE, {
     day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit',
   })
 

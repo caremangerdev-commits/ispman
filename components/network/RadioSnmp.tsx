@@ -12,6 +12,7 @@ import { AccessPointPopup } from '@/components/network/AccessPointPopup'
 import type { InventoryRow, SiteOption, SnmpSummary } from '@/components/network/DeviceManager'
 import { Modal, portalTarget, settingsInput } from '@/components/settings/Modal'
 import type { RadioStep } from '@/lib/network/radio-jobs'
+import { DEFAULT_TIME_ZONE, formatInstant } from '@/lib/format'
 
 /**
  * Radios & SNMP, from the Devices page.
@@ -111,7 +112,7 @@ function SnmpText({ snmp }: { snmp: SnmpSummary }) {
   return (
     <span className={'block text-[11px] ' + (stale ? 'text-gray-600' : 'text-gray-400')} title={r.firmware ?? undefined}>
       {parts.join(', ')}
-      {stale && snmp.readAt ? ' (last read ' + new Date(snmp.readAt).toLocaleString() + ')' : ''}
+      {stale && snmp.readAt ? ' (last read ' + formatInstant(snmp.readAt, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ')' : ''}
     </span>
   )
 }
@@ -605,7 +606,7 @@ export function RadioSnmpPanel({
                       <span className="text-gray-200">{j.deviceName}</span>
                       <span className={s.tone}>
                         {s.text}
-                        {j.status === 'waiting' ? ', from ' + new Date(j.runAfter).toLocaleString() : ''}
+                        {j.status === 'waiting' ? ', from ' + formatInstant(j.runAfter, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}
                         {j.result && j.status !== 'waiting' ? ': ' + j.result : ''}
                       </span>
                     </li>

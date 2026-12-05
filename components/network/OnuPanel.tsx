@@ -13,6 +13,7 @@ import { BulkApply, DataCheck, SetupChooser, SpeedPicker, setupWords, type Setup
 import type { OnuAuto, OnuDefaults } from '@/lib/data/olt-defaults'
 import { oltFeatures, READ_ONLY_NOTE } from '@/lib/olt/features'
 import { levelsFor, type SignalLevels } from '@/lib/olt/signal-levels'
+import { DEFAULT_TIME_ZONE, formatInstant } from '@/lib/format'
 import type {
   OltAuthoriseResult, OltOnu, OltOnuAction, OltOnuDetail, OltPendingOnu, OltSpeedProfile,
 } from '@/lib/olt/types'
@@ -253,7 +254,7 @@ function lasted(fromIso: string, toIso: string | null, nowMs: number): string {
 }
 
 const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  formatInstant(iso, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 /**
  * Every time this ONU went down, as ISPMan's background check saw it: when,

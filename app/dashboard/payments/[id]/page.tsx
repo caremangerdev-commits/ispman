@@ -9,7 +9,7 @@ import { companySymbol } from '@/lib/data/currency'
 import { planExpiryUndo } from '@/lib/data/payment-expiry'
 import { getPayment, getReversalSubject } from '@/lib/data/payments'
 import { getRadiusStatus } from '@/lib/radius/client'
-import { formatCurrency, fullName, timeAgo } from '@/lib/format'
+import { DEFAULT_TIME_ZONE, formatCurrency, formatInstant, fullName, timeAgo } from '@/lib/format'
 import { can } from '@/lib/permissions'
 import { getSchemaCapabilities } from '@/lib/schema'
 import { requirePermission } from '@/lib/session'
@@ -22,14 +22,15 @@ const TYPE_STYLES: Record<string, string> = {
   online: 'bg-violet-500/10 text-violet-400',
 }
 
+// Instants on the company clock, never the server's UTC.
 const fmtDateTime = (value: string) =>
-  new Date(value).toLocaleString('en-US', {
+  formatInstant(value, DEFAULT_TIME_ZONE, {
     day: 'numeric', month: 'long', year: 'numeric',
     hour: 'numeric', minute: '2-digit',
   })
 
 const fmtDate = (value: string) =>
-  new Date(value).toLocaleDateString('en-US', {
+  formatInstant(value, DEFAULT_TIME_ZONE, {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   })
 

@@ -7,6 +7,7 @@ import type { Incident } from '@/lib/data/incidents'
 import type { PortalAccount } from '@/lib/data/portal'
 import type { CardFee } from '@/lib/payments/surcharge'
 import { payAmount, payLabel, portalMoney, serviceState } from '@/lib/portal/service-state'
+import { DEFAULT_TIME_ZONE, formatInstant } from '@/lib/format'
 
 /**
  * The signed-in account page's body, laid out as docs/designs/portal-design.html:
@@ -35,8 +36,7 @@ function formatDay(value: string): string {
 function formatTime(value: string): string {
   const d = new Date(value)
   if (!Number.isFinite(d.getTime())) return value
-  return new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true })
-    .format(d)
+  return formatInstant(d, DEFAULT_TIME_ZONE, { hour: 'numeric', minute: '2-digit', hour12: true }, 'en-GB')
     .replace(/\s/g, ' ')
 }
 
