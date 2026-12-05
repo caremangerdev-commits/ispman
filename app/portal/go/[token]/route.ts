@@ -1,7 +1,8 @@
+import { headers } from 'next/headers'
 import { NextResponse } from 'next/server'
 
 import { sendablePhone } from '@/lib/phone'
-import { portalUrlFor } from '@/lib/portal/config'
+import { externalHost, portalUrlFor } from '@/lib/portal/config'
 import { getPortalCompany } from '@/lib/portal/context'
 import { parseLoginToken, verifyLoginToken } from '@/lib/portal/link'
 import { setPortalSession } from '@/lib/portal/session'
@@ -22,7 +23,9 @@ export async function GET(
   { params }: { params: Promise<{ token: string }> }
 ) {
   const company = await getPortalCompany()
-  const home = (company ? portalUrlFor(company.slug) : null) ?? new URL('/', request.url).origin
+  // Behind Apache, request.url is the internal address; use the host the customer typed.
+  const typed = externalHost(await headers())
+  const home = (company ? portalUrlFor(company.slug) : null) ?? (typed ? 'https://' + typed : new URL('/', request.url).origin)
   const toHome = () => NextResponse.redirect(home + '/', 303)
 
   if (!company) return toHome()
