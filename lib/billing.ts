@@ -570,7 +570,12 @@ export function monthsCovered(
   const charge = safe(monthlyCharge)
   const settled =
     safe(amountPaid) > 0 && !periodGranted ? settledMonths(carriedBalance) : 0
-  if (charge <= 0) return settled
+  // NO RATE ON THE ACCOUNT (no plan, or a J$0 rate). There is nothing to
+  // divide the money by, so it used to buy 0 months and the customer paid and
+  // got nothing. Owner's rule: a payment always buys at least a month.
+  if (charge <= 0) {
+    return safe(amountPaid) > 0 && !periodGranted ? Math.max(1, settled) : settled
+  }
 
   const extra = Math.floor(prepaymentCredit(carriedBalance, amountPaid) / charge)
   return Math.min(MAX_PREPAY_MONTHS, settled + Math.max(0, extra))
