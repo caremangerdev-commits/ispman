@@ -6,6 +6,7 @@ import { serialiseAttachmentRef, type AttachmentRef } from '@/lib/messaging/atta
 import { adapterFor, allAdapters } from '@/lib/messaging/registry'
 import { resolveRoute, type Resolution } from '@/lib/messaging/route'
 import type { Channel, Route } from '@/lib/messaging/routes'
+import { makeLoginToken } from '@/lib/portal/link'
 import { getSchemaCapabilities } from '@/lib/schema'
 import {
   isDocumentKind, renderTemplate, type DocumentKind, type MessageKind, type PlaceholderValues,
@@ -156,14 +157,15 @@ export async function enqueueForRoute(opts: {
   const skipped: RouteOutcome['skipped'] = [...resolution.skipped]
 
   for (const target of resolution.targets) {
+    const values = target.channel === 'sms' ? withSignInLink(opts.companyId, opts.customer.id, target.address, opts.values) : opts.values
     const outcome = await enqueueMessage({
       companyId: opts.companyId,
       channel: target.channel,
       kind: opts.kind,
       customerId: opts.customer.id,
       recipient: target.address,
-      subject: target.channel === 'email' ? renderTemplate(opts.text.email.subject, opts.values) : null,
-      body: renderTemplate(target.channel === 'email' ? opts.text.email.body : opts.text.sms, opts.values),
+      subject: target.channel === 'email' ? renderTemplate(opts.text.email.subject, values) : null,
+      body: renderTemplate(target.channel === 'email' ? opts.text.email.body : opts.text.sms, values),
       dedupeKey: opts.dedupeKey,
       batchId: opts.batchId,
       // Only where the channel can carry it; SMS simply goes without.
@@ -174,4 +176,23 @@ export async function enqueueForRoute(opts: {
   }
 
   return { queued, skipped, resolution }
+}
+
+/**
+ * In a text, {{portal}} becomes a one-tap sign-in link for THIS customer,
+ * bound to the number the text is going to (lib/portal/link.ts). Email keeps
+ * the plain portal link. Falls back to the plain link when there is no
+ * customer, no portal link, or no signing secret.
+ */
+function withSignInLink(
+  companyId: number,
+  customerId: number | null,
+  phone: string,
+  values: PlaceholderValues
+): PlaceholderValues {
+  const portal = values['{{portal}}']
+  if (!portal || customerId === null) return values
+  const token = makeLoginToken(companyId, customerId, phone)
+  if (!token) return values
+  return { ...values, '{{portal}}': portal.replace(/\/+$/, '') + '/go/' + token }
 }
