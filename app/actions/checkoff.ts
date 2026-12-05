@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
 import {
-  getAgentCollections, getAllAgentsSummary, hasPeriod, isMigratedHandover, listAgents,
+  agentShortfall, getAgentCollections, getAllAgentsSummary, hasPeriod, isMigratedHandover, listAgents,
   parsePeriod, periodLabel, type CheckoffPeriod,
 } from '@/lib/data/checkoff'
 import { getGeneralSettings } from '@/lib/data/company'
@@ -101,7 +101,10 @@ export async function confirmCheckoff(formData: FormData) {
     period,
   })
 
-  if (summary.payments.length === 0) {
+  // A short from the last handover is owed on top of the new collections.
+  const owed = (await agentShortfall(company.id, agent))?.amount ?? 0
+
+  if (summary.payments.length === 0 && owed <= 0) {
     fail(
       agent.name + ' has no outstanding payments' +
       (hasPeriod(period) ? ' dated ' + periodLabel(period) : '') + ' to check off.'
@@ -112,19 +115,21 @@ export async function confirmCheckoff(formData: FormData) {
   const ids = summary.payments.map((p) => p.id)
   const db = tenantClient()
 
-  const { error: markError } = await db
-    .from('payments')
-    .update({
-      checked_off: true,
-      checked_off_at: new Date().toISOString(),
-      checked_off_by: profile.id,
-    })
-    .eq('company_id', company.id)
-    .in('id', ids)
+  if (ids.length) {
+    const { error: markError } = await db
+      .from('payments')
+      .update({
+        checked_off: true,
+        checked_off_at: new Date().toISOString(),
+        checked_off_by: profile.id,
+      })
+      .eq('company_id', company.id)
+      .in('id', ids)
 
-  if (markError) fail('Could not mark payments as checked off: ' + markError.message)
+    if (markError) fail('Could not mark payments as checked off: ' + markError.message)
+  }
 
-  const discrepancy = amountReceived - systemTotal
+  const discrepancy = amountReceived - (systemTotal + owed)
 
   const { error: recordError } = await db.from('checkoff_records').insert({
     company_id: company.id,
@@ -134,6 +139,7 @@ export async function confirmCheckoff(formData: FormData) {
     system_total: systemTotal,
     amount_received: amountReceived,
     discrepancy,
+    carried_in: owed,
     customers_count: summary.sinceCheckoffCustomers,
     is_all_agents: false,
     notes: notesWithPeriod(period, notes),
@@ -155,6 +161,7 @@ export async function confirmCheckoff(formData: FormData) {
       'Checkoff | agent=' + agent.name +
       (hasPeriod(period) ? ' | period=' + periodLabel(period) : '') +
       ' | system_total=' + money(systemTotal) +
+      (owed > 0 ? ' | owed_from_last=' + money(owed) : '') +
       ' | received=' + money(amountReceived) +
       ' | discrepancy=' + money(discrepancy) +
       ' | payments=' + ids.length +
@@ -173,7 +180,8 @@ export async function confirmCheckoff(formData: FormData) {
   redirect(
     '/dashboard/checkoff?toast=' +
     encodeURIComponent(
-      'Checkoff complete for ' + agent.name + '. ' + money(systemTotal) + ' cleared.'
+      'Checkoff complete for ' + agent.name + '. ' + money(systemTotal) + ' cleared' +
+      (discrepancy < -0.005 ? ', ' + money(-discrepancy) + ' still owed and carried to the next handover.' : '.')
     )
   )
 }

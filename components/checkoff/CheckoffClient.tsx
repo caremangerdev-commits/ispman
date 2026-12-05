@@ -57,16 +57,20 @@ function AmountReceived({
   systemTotal,
   customers,
   symbol,
+  owed = 0,
 }: {
   systemTotal: number
   customers: number
   symbol: string
+  /** Short from the last handover, expected on top of the new collections. */
+  owed?: number
 }) {
-  const [received, setReceived] = useState(String(systemTotal))
+  const expected = systemTotal + owed
+  const [received, setReceived] = useState(String(expected))
 
   const parsed = Number(received)
   const valid = received !== '' && Number.isFinite(parsed)
-  const diff = valid ? parsed - systemTotal : 0
+  const diff = valid ? parsed - expected : 0
   const matches = valid && Math.abs(diff) < 0.005
 
   return (
@@ -82,6 +86,18 @@ function AmountReceived({
           <span className="text-xs text-gray-500">Customers</span>
           <span className="tabular-nums text-gray-300">{customers}</span>
         </div>
+        {owed > 0 ? (
+          <>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-xs text-amber-400">Still owed from last handover</span>
+              <span className="tabular-nums text-amber-300">{symbol}{fmt(owed)}</span>
+            </div>
+            <div className="flex items-baseline justify-between gap-3 border-t border-gray-800 pt-2">
+              <span className="text-xs text-gray-500">Expected now</span>
+              <span className="font-semibold tabular-nums text-white">{symbol}{fmt(expected)}</span>
+            </div>
+          </>
+        ) : null}
       </div>
 
       <div className="space-y-1.5">
@@ -122,7 +138,8 @@ function AmountReceived({
               </span>
             </p>
             <p className="mt-0.5 text-xs text-red-300/80">
-              System shows {symbol}{fmt(systemTotal)} but {symbol}{fmt(parsed)} was received.
+              Expected {symbol}{fmt(expected)} but {symbol}{fmt(parsed)} was received.
+              {diff < 0 ? ' The ' + symbol + fmt(-diff) + ' short stays owed and is carried to the next handover.' : ''}
             </p>
           </div>
         )
@@ -153,6 +170,7 @@ export function CheckoffClient({
   lastHandoverIso,
   period,
   periodError,
+  shortfall = null,
 }: {
   agents: AgentOption[]
   selectedAgent: AgentOption | null
@@ -172,6 +190,8 @@ export function CheckoffClient({
   period: CheckoffPeriod
   /** Set when the URL held a period that does not parse; it was ignored. */
   periodError: string | null
+  /** What this cashier still owes from their last handover, carried into this one. */
+  shortfall?: { amount: number; since: string } | null
 }) {
   const router = useRouter()
   const params = useSearchParams()
@@ -444,7 +464,14 @@ export function CheckoffClient({
             )}
           </div>
 
-          {summary.payments.length > 0 ? (
+          {shortfall ? (
+            <p className="mx-5 mb-3 rounded-lg border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-sm text-amber-300">
+              Still owed from the handover on {stamp(shortfall.since)}: <strong>{symbol}{fmt(shortfall.amount)}</strong>.
+              It is added to what this checkoff expects.
+            </p>
+          ) : null}
+
+          {summary.payments.length > 0 || shortfall ? (
             <div className="flex justify-end border-t border-gray-800 px-5 py-3">
               <button
                 type="button"
@@ -468,6 +495,7 @@ export function CheckoffClient({
               systemTotal={summary.sinceCheckoffTotal}
               customers={summary.sinceCheckoffCustomers}
               symbol={symbol}
+              owed={shortfall?.amount ?? 0}
             />
             <div className="flex justify-end gap-2">
               <button

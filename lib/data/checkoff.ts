@@ -566,6 +566,30 @@ export async function getAllAgentsSummary(opts: {
  * record ever written was invisible: 20 of Ezmze's own, plus 16 migrated for
  * West Central.
  */
+/**
+ * What a cashier still owes from their last handover: the shortfall of the
+ * latest single-agent checkoff, carried into the next one. Null when the last
+ * handover balanced, came out over, or there is none. A handover that made it
+ * good comes out at zero, so the debt clears itself.
+ */
+export async function agentShortfall(
+  companyId: number,
+  agent: { id: number; name: string }
+): Promise<{ amount: number; since: string } | null> {
+  const { data, error } = await tenantClient()
+    .from('checkoff_records')
+    .select('discrepancy, created_at')
+    .eq('company_id', companyId)
+    .eq('is_all_agents', false)
+    .or('agent_id.eq.' + agent.id + ',and(agent_id.is.null,agent_name.eq."' + agent.name.replace(/"/g, '') + '")')
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (error || !data?.length) return null
+  const row = data[0] as { discrepancy: number | string | null; created_at: string }
+  const d = Number(row.discrepancy ?? 0)
+  return d < -0.005 ? { amount: Math.round(-d * 100) / 100, since: row.created_at } : null
+}
+
 export type HandoverRecord = {
   id: number
   /** The user who handed the money over, when they were a known user at the time. */

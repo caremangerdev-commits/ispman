@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { CheckoffClient } from '@/components/checkoff/CheckoffClient'
 import { HandoverHistory } from '@/components/checkoff/HandoverHistory'
 import {
-  getAllAgentsSummary, getCheckoffSummary, handoverDateFor, listAgents,
+  agentShortfall, getAllAgentsSummary, getCheckoffSummary, handoverDateFor, listAgents,
   listHandovers, lastHandoverByAgent, NO_PERIOD, parsePeriod,
 } from '@/lib/data/checkoff'
 import { getGeneralSettings } from '@/lib/data/company'
@@ -72,6 +72,7 @@ export default async function CheckoffPage({
     ? agents.find((a) => a.id === agentId) ?? null
     : null
 
+  const shortfall = selectedAgent ? await agentShortfall(company.id, selectedAgent) : null
   const summary = selectedAgent
     ? await getCheckoffSummary({
         companyId: company.id,
@@ -138,6 +139,7 @@ export default async function CheckoffPage({
           }
           period={period}
           periodError={periodError}
+          shortfall={shortfall}
         />
       )}
     </div>
