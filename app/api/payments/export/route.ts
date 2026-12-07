@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { csvFile, csvRow, slug } from '@/lib/csv'
 import { listMiscCategories } from '@/lib/data/catalog'
 import { PAYMENT_METHOD_LABELS } from '@/lib/data/checkoff'
-import { getCurrency } from '@/lib/data/company'
+import { getCurrency, getGeneralSettings } from '@/lib/data/company'
 import { listPayments } from '@/lib/data/payments'
 import { can } from '@/lib/permissions'
 import { receiptNumber } from '@/lib/receipt'
@@ -39,16 +39,21 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams
   const one = (k: string) => sp.get(k) ?? ''
 
-  const [caps, currency, cats] = await Promise.all([
+  const [caps, currency, cats, settings] = await Promise.all([
     getSchemaCapabilities(),
     getCurrency(company.id),
     listMiscCategories(company.id),
+    getGeneralSettings(company.id),
   ])
+  const hhmm = (v: string) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '')
 
   const result = await listPayments({
     companyId: company.id,
     from: one('from'),
     to: one('to'),
+    fromTime: one('from') ? hhmm(one('fromTime')) : '',
+    toTime: one('to') ? hhmm(one('toTime')) : '',
+    timeZone: settings.timezone,
     type: one('type'),
     query: one('q'),
     agent: one('agent'),

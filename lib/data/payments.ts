@@ -2,6 +2,7 @@ import {
   foldReference, PAYMENT_METHODS, splitByKind, toPaymentMethod,
   type KindSplit, type PaymentMethod,
 } from '@/lib/data/checkoff'
+import { zonedDateTime } from '@/lib/format'
 import { radiusIdentity } from '@/lib/radius/format'
 import { getSchemaCapabilities } from '@/lib/schema'
 import { fetchAllRows } from '@/lib/supabase/paging'
@@ -86,6 +87,16 @@ export type PaymentFilters = {
   companyId: number
   from?: string
   to?: string
+  /**
+   * Optional "HH:MM" on the From and To days, in the company's time zone.
+   * With a time, that end of the range reads the moment the payment was
+   * recorded (payment_date) rather than the day the cashier gave (paid_on),
+   * because only the recording has a time of day.
+   */
+  fromTime?: string
+  toTime?: string
+  /** The company's time zone, needed only with a time. */
+  timeZone?: string
   /** Payment method (or a legacy payment_type value). */
   type?: string
   query?: string
@@ -134,7 +145,14 @@ export async function listPayments(opts: PaymentFilters): Promise<PaymentListRes
   const {
     companyId, from, to, type, query = '', agent = '', checked = '',
     category = '', page = 1, perPage = 15, all: everything = false,
+    fromTime = '', toTime = '', timeZone = 'America/Jamaica',
   } = opts
+
+  // A time on either end turns that end into an instant (see PaymentFilters).
+  const fromAt = from && fromTime ? zonedDateTime(from, fromTime, timeZone) : null
+  // "To 17:30" includes the whole of 17:30.
+  const toAtRaw = to && toTime ? zonedDateTime(to, toTime, timeZone) : null
+  const toAt = toAtRaw ? new Date(toAtRaw.getTime() + 59_999) : null
 
   const caps = await getSchemaCapabilities()
   const db = tenantClient()
@@ -175,14 +193,16 @@ export async function listPayments(opts: PaymentFilters): Promise<PaymentListRes
     // on this page means. payment_date is the timestamp the row was written
     // with and only orders payments within a day. Before 0013 there is no
     // paid_on, so the timestamp is filtered as it was.
+    if (fromAt) q = q.gte('payment_date', fromAt.toISOString())
+    if (toAt) q = q.lte('payment_date', toAt.toISOString())
     if (caps.otherPayments) {
-      if (from) q = q.gte('paid_on', from)
+      if (from && !fromAt) q = q.gte('paid_on', from)
       // A DATE column needs no end-of-day boundary; the day itself is inclusive.
-      if (to) q = q.lte('paid_on', to)
-    } else {
-      if (from) q = q.gte('payment_date', from + 'T00:00:00')
+      if (to && !toAt) q = q.lte('paid_on', to)
+    } else if (!fromAt || !toAt) {
+      if (from && !fromAt) q = q.gte('payment_date', from + 'T00:00:00')
       // Inclusive of the whole end day.
-      if (to) q = q.lte('payment_date', to + 'T23:59:59')
+      if (to && !toAt) q = q.lte('payment_date', to + 'T23:59:59')
     }
 
     if (type) {

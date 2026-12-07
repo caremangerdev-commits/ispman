@@ -50,6 +50,9 @@ export default async function PaymentsPage({ searchParams }: PageProps<'/dashboa
 
   const from = one(sp.from) ?? ''
   const to = one(sp.to) ?? ''
+  const hhmm = (v: string | undefined) => (v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '')
+  const fromTime = from ? hhmm(one(sp.fromTime)) : ''
+  const toTime = to ? hhmm(one(sp.toTime)) : ''
   const type = one(sp.type) ?? ''
   const query = one(sp.q) ?? ''
   const agent = one(sp.agent) ?? ''
@@ -57,16 +60,18 @@ export default async function PaymentsPage({ searchParams }: PageProps<'/dashboa
   const category = one(sp.category) ?? ''
   const page = Math.max(1, Number(one(sp.page) ?? '1') || 1)
 
-  const [result, caps, agentList, miscCategories, symbol, settings] = await Promise.all([
+  // First: a time in the filter is read in the company's time zone.
+  const settings = await getGeneralSettings(company.id)
+  const [result, caps, agentList, miscCategories, symbol] = await Promise.all([
     listPayments({
       companyId: company.id,
       from, to, type, query, agent, checked, category, page, perPage: PER_PAGE,
+      fromTime, toTime, timeZone: settings.timezone,
     }),
     getSchemaCapabilities(),
     listAgents(company.id),
     listMiscCategories(company.id),
     companySymbol(company.id),
-    getGeneralSettings(company.id),
   ])
 
   const agentNames = [...new Set(agentList.map((a) => a.name))].sort()
@@ -74,6 +79,8 @@ export default async function PaymentsPage({ searchParams }: PageProps<'/dashboa
   const base: Record<string, string> = {}
   if (from) base.from = from
   if (to) base.to = to
+  if (fromTime) base.fromTime = fromTime
+  if (toTime) base.toTime = toTime
   if (type) base.type = type
   if (query) base.q = query
   if (agent) base.agent = agent
@@ -142,7 +149,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<'/dashboa
       )}
 
       <PaymentFilters
-        from={from} to={to} type={type} query={query}
+        from={from} to={to} fromTime={fromTime} toTime={toTime} type={type} query={query}
         agent={agent} checked={checked} category={category}
         agents={agentNames} categories={miscCategories}
         checkoffAvailable={caps.checkoff}

@@ -19,11 +19,14 @@ const control =
  * refresh. The text search debounces; the selects apply immediately.
  */
 export function PaymentFilters({
-  from, to, type, query, agent, checked, category, agents, categories,
+  from, to, fromTime = '', toTime = '', type, query, agent, checked, category, agents, categories,
   checkoffAvailable, canExport,
 }: {
   from: string
   to: string
+  /** Optional "HH:MM" on the From and To days. Empty: the whole day. */
+  fromTime?: string
+  toTime?: string
   type: string
   query: string
   agent: string
@@ -89,24 +92,46 @@ export function PaymentFilters({
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-gray-800 bg-gray-900 p-4">
       <div className="space-y-1.5">
         <label htmlFor="from" className="block text-xs font-medium text-gray-400">From</label>
-        <input
-          id="from"
-          type="date"
-          value={from}
-          onChange={(e) => push({ from: e.target.value })}
-          className={control}
-        />
+        <div className="flex gap-1.5">
+          <input
+            id="from"
+            type="date"
+            value={from}
+            onChange={(e) => push({ from: e.target.value, ...(e.target.value ? {} : { fromTime: '' }) })}
+            className={control}
+          />
+          <input
+            aria-label="From time (optional)"
+            title="Optional: from this time on the From day"
+            type="time"
+            value={fromTime}
+            disabled={!from}
+            onChange={(e) => push({ fromTime: e.target.value })}
+            className={control + ' w-[7.5rem] disabled:opacity-40'}
+          />
+        </div>
       </div>
 
       <div className="space-y-1.5">
         <label htmlFor="to" className="block text-xs font-medium text-gray-400">To</label>
-        <input
-          id="to"
-          type="date"
-          value={to}
-          onChange={(e) => push({ to: e.target.value })}
-          className={control}
-        />
+        <div className="flex gap-1.5">
+          <input
+            id="to"
+            type="date"
+            value={to}
+            onChange={(e) => push({ to: e.target.value, ...(e.target.value ? {} : { toTime: '' }) })}
+            className={control}
+          />
+          <input
+            aria-label="To time (optional)"
+            title="Optional: up to this time on the To day"
+            type="time"
+            value={toTime}
+            disabled={!to}
+            onChange={(e) => push({ toTime: e.target.value })}
+            className={control + ' w-[7.5rem] disabled:opacity-40'}
+          />
+        </div>
       </div>
 
       <div className="space-y-1.5">
@@ -198,7 +223,7 @@ export function PaymentFilters({
       {hasFilters ? (
         <button
           type="button"
-          onClick={() => push({ from: '', to: '', type: '', q: '', agent: '', checked: '', category: '' })}
+          onClick={() => push({ from: '', to: '', fromTime: '', toTime: '', type: '', q: '', agent: '', checked: '', category: '' })}
           className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-2 text-xs font-semibold text-gray-300 transition hover:bg-gray-700"
         >
           <X className="h-3.5 w-3.5" aria-hidden />
