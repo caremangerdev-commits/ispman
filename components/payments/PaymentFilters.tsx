@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   PAYMENT_METHODS, PAYMENT_METHOD_LABELS,
 } from '@/lib/data/checkoff'
+import { PaymentReportButton } from '@/components/payments/PaymentReportButton'
 import { SEARCH_INPUT_CLASS, SEARCH_INPUT_PROPS } from '@/lib/search-input'
 
 const control =
@@ -244,6 +245,7 @@ export function PaymentFilters({
           Export CSV
         </a>
       ) : null}
+      {canExport ? <PaymentReportButton query={params.toString()} /> : null}
     </div>
   )
 }
