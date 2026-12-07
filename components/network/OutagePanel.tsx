@@ -54,7 +54,8 @@ function Outage({ outage, nowMs, canManage, onDone }: { outage: PonOutage; nowMs
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-white">
-            {portName(outage.port)}{' '}
+            {portName(outage.port)}
+            {outage.splitter ? ', splitter ' + outage.splitter : ''}{' '}
             <span className={ongoing ? 'text-red-400' : 'text-gray-500'}>
               {ongoing ? '· down now, ' + lasted(outage.startedAt, null, nowMs) : '· back after ' + lasted(outage.startedAt, outage.endedAt, nowMs)}
             </span>

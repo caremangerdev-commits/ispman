@@ -32,6 +32,7 @@ import { tenantClient } from '@/lib/supabase/tenant'
 import { cleanOnuConfig, type OnuConfig } from '@/lib/acs/config'
 import { findAcsDevice, rebootAcsDevice, resendAcsSetup } from '@/lib/acs/genieacs'
 import { acsStepFor, acsUrl, getOnuConfig, setOnuConfig } from '@/lib/data/onu-config'
+import { parseDistance, saveDistance } from '@/lib/data/splitters'
 
 /**
  * Adding, checking and removing a company's OLTs.
@@ -692,6 +693,8 @@ export type PonOutage = {
   onus: number
   customers: { id: number; name: string; phone: string | null }[]
   incidentId: number | null
+  /** Set when one splitter went down rather than the whole port (0078). */
+  splitter: string | null
 }
 
 /** The last 30 outages on one OLT, newest first. Empty before migration 0065. */
@@ -703,7 +706,7 @@ export async function loadOutages(oltId: number): Promise<{ ok: true; outages: P
   const db = tenantClient()
   const { data, error } = await db
     .from('pon_outages')
-    .select('id, port, started_at, ended_at, serials, customer_ids, incident_id')
+    .select('*')
     .eq('company_id', session.company.id)
     .eq('olt_id', Number(oltId))
     .order('started_at', { ascending: false })
@@ -711,8 +714,14 @@ export async function loadOutages(oltId: number): Promise<{ ok: true; outages: P
   if (error) return { ok: true, outages: [] }
   const rows = (data ?? []) as {
     id: number; port: string; started_at: string; ended_at: string | null
-    serials: string[]; customer_ids: (number | string)[]; incident_id: number | null
+    serials: string[]; customer_ids: (number | string)[]; incident_id: number | null; splitter_id?: number | null
   }[]
+  const splitterIds = [...new Set(rows.map((r) => r.splitter_id).filter((x): x is number => Boolean(x)))]
+  const splitterNames = new Map<number, string>()
+  if (splitterIds.length) {
+    const { data: sp } = await db.from('olt_splitters').select('id, name').in('id', splitterIds)
+    for (const x of (sp ?? []) as { id: number; name: string }[]) splitterNames.set(x.id, x.name)
+  }
   const ids = [...new Set(rows.flatMap((r) => (r.customer_ids ?? []).map(Number)))]
   const people = new Map<number, { id: number; name: string; phone: string | null }>()
   if (ids.length) {
@@ -735,6 +744,7 @@ export async function loadOutages(oltId: number): Promise<{ ok: true; outages: P
       onus: (r.serials ?? []).length,
       customers: (r.customer_ids ?? []).map(Number).map((id) => people.get(id)).filter((x): x is { id: number; name: string; phone: string | null } => Boolean(x)),
       incidentId: r.incident_id,
+      splitter: r.splitter_id ? splitterNames.get(r.splitter_id) ?? 'a removed splitter' : null,
     })),
   }
 }
@@ -1374,4 +1384,48 @@ export async function onuAcsAction(serial: string, action: 'resend' | 'reboot'):
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+/**
+ * Reads each ONU's fibre distance on one PON port, one ONU at a time, and
+ * keeps it (olt_onus.distance_m) for the splitter suggestions: ONUs at the
+ * same distance are likely on the same splitter. Read-only on the OLT. Stops
+ * after about three minutes; running it again carries on with the ONUs that
+ * have no distance yet.
+ */
+export async function readPortDistances(
+  oltId: number,
+  port: string
+): Promise<{ ok: true; read: number; left: number } | { ok: false; error: string }> {
+  const session = await getSession()
+  if (!can(session.profile.role, 'view_network_infrastructure')) {
+    return { ok: false, error: 'You do not have permission to see this.' }
+  }
+  const r = await reach(session.company.id, Number(oltId))
+  if ('error' in r) return { ok: false, error: r.error ?? 'Could not reach the OLT.' }
+  const { data } = await tenantClient()
+    .from('olt_onus')
+    .select('serial, onu_ref, distance_m')
+    .eq('company_id', session.company.id)
+    .eq('olt_id', r.olt.id)
+    .eq('port', String(port))
+    .eq('online', true)
+  const todo = ((data ?? []) as { serial: string; onu_ref: string | null; distance_m: number | null }[])
+    .filter((o) => o.onu_ref && o.distance_m === null)
+  const stopAt = Date.now() + 180_000
+  let read = 0
+  for (const o of todo) {
+    if (Date.now() > stopAt) break
+    try {
+      const d = await r.driver.onuDetail(r.target, r.login, o.onu_ref as string)
+      const metres = parseDistance(d.distance)
+      if (metres !== null) {
+        await saveDistance(r.olt.id, o.serial, metres)
+        read += 1
+      }
+    } catch {
+      // One ONU not answering does not stop the rest.
+    }
+  }
+  return { ok: true, read, left: Math.max(0, todo.length - read) }
 }

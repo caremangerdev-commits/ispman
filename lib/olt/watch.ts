@@ -12,6 +12,7 @@ import { oltFeatures } from '@/lib/olt/features'
 import { levelsFor } from '@/lib/olt/signal-levels'
 import { oltDriver } from '@/lib/olt'
 import type { OltOnu } from '@/lib/olt/types'
+import { listSplitters, subtree, type Splitter } from '@/lib/data/splitters'
 import { tenantClient } from '@/lib/supabase/tenant'
 
 /**
@@ -63,6 +64,7 @@ type Saved = {
   weak_alerted: boolean
   last_online_at: string | null
   offline_since: string | null
+  splitter_id: number | null
 }
 
 const num = (v: unknown): number | null => {
@@ -167,7 +169,7 @@ async function watchOne(target: OltWatchTarget): Promise<OltWatchResult> {
   const db = tenantClient()
   const { data: before, error: beforeError } = await db
     .from('olt_onus')
-    .select('serial, port, online, rx, weak_alerted, last_online_at, offline_since')
+    .select('serial, port, online, rx, weak_alerted, last_online_at, offline_since, splitter_id')
     .eq('olt_id', olt.id)
   if (beforeError) {
     result.error = 'Could not read the last reading: ' + beforeError.message
@@ -223,8 +225,49 @@ async function watchOne(target: OltWatchTarget): Promise<OltWatchResult> {
         )
         result.alerts += 1
       } else {
+        // A recorded splitter (and those below it) losing most of its ONUs at
+        // once, with the port still up: one alert for the splitter, not one
+        // per customer. The biggest splitter that qualifies is named.
+        const handled = new Set<string>()
+        const all = await listSplitters(companyId, olt.id).catch(() => [] as Splitter[])
+        const onPort = Array.isArray(all) ? all.filter((s) => s.port === port) : []
+        const ranked = onPort
+          .map((s) => ({ s, ids: subtree(onPort, s.id) }))
+          .sort((a, b) => b.ids.size - a.ids.size)
+        for (const { s, ids } of ranked) {
+          const under = [...last.values()].filter((v) => v.splitter_id !== null && ids.has(v.splitter_id))
+          const working = under.filter((v) => v.online).length
+          const goneHere = gone.filter((o) => {
+            const sn = o.sn.toUpperCase()
+            const sid = last.get(sn)?.splitter_id
+            return !handled.has(sn) && sid !== null && sid !== undefined && ids.has(sid)
+          })
+          if (working < 2 || goneHere.length < 2 || goneHere.length < Math.ceil(working * 0.8)) continue
+          const names = goneHere.map((o) => who(o.sn.toUpperCase(), owners))
+          await db.from('pon_outages').insert({
+            company_id: companyId,
+            olt_id: olt.id,
+            port,
+            splitter_id: s.id,
+            started_at: now,
+            serials: goneHere.map((o) => o.sn.toUpperCase()),
+            customer_ids: [...new Set(goneHere.map((o) => owners[o.sn.toUpperCase()]?.customerId).filter((x): x is number => Boolean(x)))],
+          })
+          await raiseNetworkAlert(
+            companyId,
+            null,
+            'Splitter ' + s.name + (s.location ? ' (' + s.location + ')' : '') + ' on ' + olt.name + ', PON port ' +
+              port.replace('gpon-olt_', '') + ', looks down: ' + goneHere.length + ' of its ' + working +
+              ' customers lost service at the same time while the port stayed up: ' + names.slice(0, 12).join(', ') +
+              (names.length > 12 ? ' and ' + (names.length - 12) + ' more' : '') +
+              '. Check that splitter and the fibre feeding it. To text them, open the OLT page, Outages.'
+          )
+          result.alerts += 1
+          goneHere.forEach((o) => handled.add(o.sn.toUpperCase()))
+        }
         for (const o of gone) {
           const sn = o.sn.toUpperCase()
+          if (handled.has(sn)) continue
           const why =
             /dying/i.test(o.phase) ? 'It lost power.' : /los/i.test(o.phase) ? 'It lost the fibre signal.' : 'Status: ' + o.phase + '.'
           await raiseNetworkAlert(companyId, owners[sn]?.customerId ?? null, 'ONU offline on ' + olt.name + ': ' + who(sn, owners) + '. ' + why)
@@ -300,19 +343,23 @@ async function watchOne(target: OltWatchTarget): Promise<OltWatchResult> {
   // customers are told the service is back.
   const { data: openOutages } = await db
     .from('pon_outages')
-    .select('id, port, serials, incident_id')
+    .select('id, port, serials, incident_id, splitter_id')
     .eq('olt_id', olt.id)
     .is('ended_at', null)
   const onlineNow = new Set(onus.filter((o) => o.online).map((o) => o.sn.toUpperCase()))
-  for (const out of (openOutages ?? []) as { id: number; port: string; serials: string[]; incident_id: number | null }[]) {
+  for (const out of (openOutages ?? []) as { id: number; port: string; serials: string[]; incident_id: number | null; splitter_id: number | null }[]) {
     const back = out.serials.filter((sn) => onlineNow.has(sn)).length
     if (out.serials.length === 0 || back < Math.ceil(out.serials.length / 2)) continue
     await db.from('pon_outages').update({ ended_at: now }).eq('id', out.id)
+    let what = 'PON port ' + out.port.replace('gpon-olt_', '')
+    if (out.splitter_id) {
+      const { data: sp } = await db.from('olt_splitters').select('name').eq('id', out.splitter_id).maybeSingle()
+      what = 'Splitter ' + ((sp as { name: string } | null)?.name ?? '#' + out.splitter_id)
+    }
     await raiseNetworkAlert(
       companyId,
       null,
-      'PON port ' + out.port.replace('gpon-olt_', '') + ' on ' + olt.name + ' is back: ' + back + ' of ' +
-        out.serials.length + ' ONUs are working again.'
+      what + ' on ' + olt.name + ' is back: ' + back + ' of ' + out.serials.length + ' ONUs are working again.'
     )
     result.alerts += 1
     if (out.incident_id) {

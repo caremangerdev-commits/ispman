@@ -5,6 +5,7 @@ import { useActionState, useCallback, useEffect, useRef, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 
 import { OutagePanel } from '@/components/network/OutagePanel'
+import { SplitterPanel } from '@/components/network/SplitterPanel'
 import { OltFrontPanel } from '@/components/network/OltFrontPanel'
 import { OltSettings } from '@/components/network/OltSettings'
 import { NewOnusPanel, OnuInsidePanel } from '@/components/network/OltSettingsExtra'
@@ -26,7 +27,7 @@ import type { Olt } from '@/lib/data/olts'
  * shown as of then.
  */
 
-type Tab = 'details' | 'authorised' | 'pending' | 'offline' | 'cards' | 'pon' | 'uplinks' | 'vlans' | 'outages' | 'settings' | 'speeds'
+type Tab = 'details' | 'authorised' | 'pending' | 'offline' | 'cards' | 'pon' | 'splitters' | 'uplinks' | 'vlans' | 'outages' | 'settings' | 'speeds'
 
 const ONU_TABS: Tab[] = ['authorised', 'pending', 'offline']
 
@@ -206,6 +207,7 @@ export function OltDetail({
     has.authorise ? { id: 'pending', label: 'Unauthorized' } : null,
     has.cards ? { id: 'cards', label: 'Cards', count: cards.length } : null,
     { id: 'pon', label: 'PON ports', count: pon.length },
+    { id: 'splitters', label: 'Splitters' },
     has.uplinks || uplinks.length ? { id: 'uplinks', label: 'Uplinks', count: uplinks.length } : null,
     has.vlans || vlans.length ? { id: 'vlans', label: 'VLANs', count: vlans.length } : null,
     speeds.length || has.settings.kinds.includes('speed-add') ? { id: 'speeds', label: 'Speeds', count: speeds.length } : null,
@@ -441,6 +443,7 @@ export function OltDetail({
         ) : null}
 
         {tab === 'outages' ? <OutagePanel oltId={olt.id} canManage={canManage} /> : null}
+        {tab === 'splitters' ? <SplitterPanel oltId={olt.id} ports={pon.map((p) => p.name)} /> : null}
         {tab === 'settings' ? (
           <OltSettings
             oltId={olt.id}
