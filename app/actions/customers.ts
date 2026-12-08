@@ -1549,7 +1549,12 @@ export async function deleteCustomer(formData: FormData) {
   if (caps.billingEngine) {
     await db.from('bill_charges').delete().eq('company_id', company.id).eq('customer_id', id)
   }
-  await db.from('customers').delete().eq('company_id', company.id).eq('id', id)
+  const { error: deleteError } = await db.from('customers').delete().eq('company_id', company.id).eq('id', id)
+  if (deleteError) {
+    // Something else still points at the customer. Say so instead of
+    // landing on the customer list as if it had worked.
+    toast('/dashboard/customers/' + id, 'Could not delete this customer: ' + deleteError.message, 'error')
+  }
 
   await logDeletion(id, doomed, profile.email)
 

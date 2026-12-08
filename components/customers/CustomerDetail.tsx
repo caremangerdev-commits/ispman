@@ -3,12 +3,12 @@
 import { useActionState, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 import {
-  Activity, Cable, Eye, EyeOff, MapPin, Package, Pencil, Radio, Scale, Trash2,
+  Activity, Cable, Eye, EyeOff, MapPin, Package, Pencil, Radio, Scale,
   Wallet, Wifi, X,
 } from 'lucide-react'
 
 import {
-  deleteCustomer, disconnectCustomer, reconnectCustomer,
+  disconnectCustomer, reconnectCustomer,
   updateCustomer, type ActionResult,
 } from '@/app/actions/customers'
 import Link from 'next/link'
@@ -19,6 +19,7 @@ import { CorrectExpiryModal } from '@/components/customers/CorrectExpiryModal'
 import { ExpiryRuleRow } from '@/components/customers/ExpiryRuleRow'
 import { ExtendAccessModal } from '@/components/customers/ExtendAccessModal'
 import { CustomerDevices } from '@/components/customers/CustomerDevices'
+import { DeleteCustomerButton } from '@/components/customers/DeleteCustomerButton'
 import { MacHolderLinks } from '@/components/customers/MacHolderLinks'
 import type { CustomerDevice } from '@/lib/data/customer-devices'
 import { ProvisionModal } from '@/components/customers/ProvisionModal'
@@ -525,36 +526,16 @@ export function CustomerDetail({
               ) : null}
 
               {mayDelete ? (
-                <button
-                  type="submit"
-                  formAction={deleteCustomer}
-                  onClick={(e) => {
-                    // NAMES THE DAMAGE. "This also removes their payments" is
-                    // true and tells you nothing; the number and the money are
-                    // what make someone stop. Payments are stated exactly
-                    // because this page holds them in full — tickets and log
-                    // rows are described, because it does not.
-                    const toll =
-                      paymentCount > 0
-                        ? paymentCount + (paymentCount === 1 ? ' payment' : ' payments') +
-                          ' worth ' + fmtMoney(paymentsValue) +
-                          ', along with their tickets and their entire history'
-                        : 'their tickets and their entire history'
-
-                    if (
-                      !confirm(
-                        'Delete ' + name + '?\n\n' +
-                        'This permanently destroys ' + toll + '. It cannot be undone.'
-                      )
-                    ) {
-                      e.preventDefault()
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-semibold text-gray-400 transition hover:bg-red-500/20 hover:text-red-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                  Delete
-                </button>
+                <DeleteCustomerButton
+                  customerId={c.id}
+                  name={name}
+                  toll={
+                    paymentCount > 0
+                      ? paymentCount + (paymentCount === 1 ? ' payment' : ' payments') + ' worth ' + fmtMoney(paymentsValue) +
+                        ', along with their tickets and their entire history'
+                      : 'their tickets and their entire history'
+                  }
+                />
               ) : null}
             </>
           )}
