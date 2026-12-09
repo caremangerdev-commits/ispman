@@ -39,7 +39,7 @@ export function DeleteCustomerButton({ customerId, name, toll }: { customerId: n
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-semibold text-gray-400 transition hover:bg-red-500/20 hover:text-red-400"
+        className="inline-flex items-center gap-1 rounded-lg bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-400 transition hover:bg-red-500/20"
       >
         <Trash2 className="h-3.5 w-3.5" aria-hidden />
         Delete
