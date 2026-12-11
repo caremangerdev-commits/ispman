@@ -151,7 +151,7 @@ export function RouterLive({ tunnelId }: { tunnelId: number }) {
       {last.ports?.length ? (
         <div className="space-y-2">
           <RouterFrontPanel board={last.board} ports={last.ports} uplinks={last.uplinks} />
-          {photo && (photo.image || photo.canEdit) ? (
+          {photo?.image ? (
             <Picture
               model={photo.board}
               src={photo.image ?? undefined}
