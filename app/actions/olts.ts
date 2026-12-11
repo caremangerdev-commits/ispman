@@ -15,6 +15,7 @@ import {
 } from '@/lib/data/olt-defaults'
 import { cleanLevels, type SignalLevels } from '@/lib/olt/signal-levels'
 import { oltFeatures, READ_ONLY_NOTE } from '@/lib/olt/features'
+import { onuSpeedSupport, planProfileNames } from '@/lib/olt/plan-speed'
 import { oltDriver } from '@/lib/olt'
 import type {
   LearnedSetup, OltAuthoriseResult, OltChangePlan, OltConfigChange, OltOnu, OltOnuAction, OltOnuDetail, OltPendingOnu, OnuServiceSetup,
@@ -1428,4 +1429,160 @@ export async function readPortDistances(
     }
   }
   return { ok: true, read, left: Math.max(0, todo.length - read) }
+}
+
+/* ----------------------------------------------------------------------------
+ * Plan speeds on the OLT: each linked customer's ONU on their plan's speed.
+ * See lib/olt/plan-speed.ts.
+ * ------------------------------------------------------------------------- */
+
+export type OltPlanSpeedRow = {
+  customerId: number
+  name: string
+  onuId: string
+  plan: string
+  downMbps: number
+  upMbps: number
+  up: string
+  down: string
+}
+
+export type OltPlanSpeedsView =
+  | {
+      ok: true
+      brand: string
+      perOnu: boolean
+      note: string
+      rows: OltPlanSpeedRow[]
+      /** Linked customers with no plan: left as they are. */
+      noPlan: number
+      /** Profiles the plans need that the OLT does not have yet, as of its last reading. */
+      missing: { direction: 'up' | 'down'; name: string; mbps: number }[]
+    }
+  | { ok: false; error: string }
+
+async function planSpeedRows(companyId: number, oltId: number) {
+  const db = tenantClient()
+  const { data: links } = await db
+    .from('customer_devices')
+    .select('onu_ref, customer_id, customers(first_name, last_name, service_plan_id, service_plans!customers_service_plan_id_fkey(name, speed_down_mbps, speed_up_mbps))')
+    .eq('company_id', companyId)
+    .eq('olt_id', oltId)
+    .eq('kind', 'onu')
+    .not('customer_id', 'is', null)
+  type L = {
+    onu_ref: string | null
+    customer_id: number
+    customers: {
+      first_name: string | null
+      last_name: string | null
+      service_plans: { name: string; speed_down_mbps: number; speed_up_mbps: number } | null
+    } | null
+  }
+  const rows: OltPlanSpeedRow[] = []
+  let noPlan = 0
+  for (const l of (links ?? []) as unknown as L[]) {
+    const p = l.customers?.service_plans
+    if (!l.onu_ref) continue
+    if (!p || !(p.speed_down_mbps > 0) || !(p.speed_up_mbps > 0)) { noPlan += 1; continue }
+    const names = planProfileNames(p.speed_down_mbps, p.speed_up_mbps)
+    rows.push({
+      customerId: l.customer_id,
+      name: [l.customers?.first_name, l.customers?.last_name].filter(Boolean).join(' ').trim() || 'Customer',
+      onuId: l.onu_ref,
+      plan: p.name,
+      downMbps: p.speed_down_mbps,
+      upMbps: p.speed_up_mbps,
+      up: names.up,
+      down: names.down,
+    })
+  }
+  return { rows, noPlan }
+}
+
+function missingProfiles(rows: OltPlanSpeedRow[], have: { name: string; direction: 'up' | 'down' }[]) {
+  const got = new Set(have.map((p) => p.direction + ':' + p.name))
+  const out = new Map<string, { direction: 'up' | 'down'; name: string; mbps: number }>()
+  for (const r of rows) {
+    if (!got.has('up:' + r.up)) out.set('up:' + r.up, { direction: 'up', name: r.up, mbps: r.upMbps })
+    if (!got.has('down:' + r.down)) out.set('down:' + r.down, { direction: 'down', name: r.down, mbps: r.downMbps })
+  }
+  return [...out.values()]
+}
+
+export async function loadOltPlanSpeeds(oltId: number): Promise<OltPlanSpeedsView> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to change ONUs.' }
+  const found = await oltWithLogin(session.company.id, Number(oltId))
+  if (!found) return { ok: false, error: 'That OLT was not found.' }
+  const support = onuSpeedSupport(found.olt.brand)
+  const { rows, noPlan } = await planSpeedRows(session.company.id, found.olt.id)
+  return {
+    ok: true,
+    brand: found.olt.brand,
+    perOnu: support.perOnu && oltFeatures(found.olt.brand).writes,
+    note: support.note,
+    rows,
+    noPlan,
+    missing: missingProfiles(rows, found.olt.info?.speedProfiles ?? []),
+  }
+}
+
+/**
+ * Put up to ten customers' ONUs on their plan's speed. Any profile a plan needs
+ * that the OLT lacks is created first, with the same command a person would
+ * get from the Settings tab. Only on a make whose per-ONU speed commands have
+ * been run on a real unit (ZTE today).
+ */
+export async function applyOltPlanSpeeds(oltId: number, customerIds: number[]): Promise<BulkResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const r = await reach(session.company.id, Number(oltId))
+  if ('error' in r) return { ok: false, error: r.error ?? 'Could not reach the OLT.' }
+  const support = onuSpeedSupport(r.olt.brand)
+  if (!support.perOnu || !oltFeatures(r.olt.brand).writes || !r.driver.planChange || !r.driver.runCommands) {
+    return { ok: false, error: support.note || READ_ONLY_NOTE }
+  }
+  if (oltBusy.has(r.olt.id)) return { ok: false, error: 'Another change is being made on this OLT. Try again in a moment.' }
+
+  const want = new Set((Array.isArray(customerIds) ? customerIds : []).map(Number).slice(0, 10))
+  const { rows } = await planSpeedRows(session.company.id, r.olt.id)
+  const todo = rows.filter((x) => want.has(x.customerId))
+  const results: { onuId: string; ok: boolean; error?: string }[] = []
+
+  oltBusy.add(r.olt.id)
+  try {
+    // Profiles first, read live so a profile made a minute ago is not made twice.
+    const info = await r.driver.inspect(r.target, r.login)
+    for (const m of missingProfiles(todo, info.speedProfiles ?? [])) {
+      const plan = await r.driver.planChange(r.target, r.login, { kind: 'speed-add', direction: m.direction, name: m.name, mbps: m.mbps })
+      await r.driver.runCommands(r.target, r.login, plan.commands)
+      await recordChange(session.company.id, r.olt.id, session.profile.email, plan, null)
+    }
+    for (const x of todo) {
+      try {
+        await r.driver.onuAction(r.target, r.login, x.onuId, { kind: 'speed', up: x.up, down: x.down })
+        results.push({ onuId: x.onuId, ok: true })
+      } catch (err) {
+        results.push({ onuId: x.onuId, ok: false, error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  } finally {
+    oltBusy.delete(r.olt.id)
+  }
+
+  const done = todo.filter((x) => results.find((y) => y.onuId === x.onuId)?.ok)
+  if (done.length) {
+    await logEvent({
+      type: 'onu_plan_speed',
+      tag: '[olt]',
+      details:
+        'Plan speed set on ' + done.length + ' ONU(s) on ' + r.olt.name + ': ' +
+        done.map((x) => x.name + ' ' + x.downMbps + '/' + x.upMbps + ' Mbps').join(', ') + ' | by=' + session.profile.email,
+    })
+  }
+  revalidatePath(PATH + '/' + r.olt.id)
+  return { ok: true, results }
 }

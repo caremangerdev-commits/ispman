@@ -5,6 +5,7 @@ import { useActionState, useCallback, useEffect, useRef, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 
 import { OutagePanel } from '@/components/network/OutagePanel'
+import { OltPlanSpeeds } from '@/components/network/OltPlanSpeeds'
 import { SplitterPanel } from '@/components/network/SplitterPanel'
 import { OltFrontPanel } from '@/components/network/OltFrontPanel'
 import { OltSettings } from '@/components/network/OltSettings'
@@ -210,7 +211,7 @@ export function OltDetail({
     { id: 'splitters', label: 'Splitters' },
     has.uplinks || uplinks.length ? { id: 'uplinks', label: 'Uplinks', count: uplinks.length } : null,
     has.vlans || vlans.length ? { id: 'vlans', label: 'VLANs', count: vlans.length } : null,
-    speeds.length || has.settings.kinds.includes('speed-add') ? { id: 'speeds', label: 'Speeds', count: speeds.length } : null,
+    { id: 'speeds', label: 'Speeds', count: speeds.length },
     { id: 'outages', label: 'Outages' },
     canManage ? { id: 'settings', label: 'Settings' } : null,
   ] as ({ id: Tab; label: string; count?: number } | null)[]).filter(
@@ -461,6 +462,7 @@ export function OltDetail({
             }
           />
         ) : null}
+        {tab === 'speeds' ? <OltPlanSpeeds oltId={olt.id} canManage={canManage} /> : null}
         {tab === 'pon' || tab === 'uplinks' || tab === 'vlans' || tab === 'speeds' ? (
           <OltSettings
             oltId={olt.id}
