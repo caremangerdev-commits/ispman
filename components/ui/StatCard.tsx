@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { ArrowDownRight, ArrowRight, ArrowUpRight, type LucideIcon } from 'lucide-react'
 
 import type { Trend } from '@/lib/data/dashboard'
@@ -25,11 +26,13 @@ export type StatCardProps = {
   trend?: Trend
   /** Shown instead of a trend where no historical baseline exists. */
   hint?: string
+  /** Makes the whole card a link to the list behind the number. */
+  href?: string
 }
 
-export function StatCard({ label, value, icon: Icon, accent, trend, hint }: StatCardProps) {
-  return (
-    <div className="rounded-xl border border-gray-800 bg-gray-900 p-4">
+export function StatCard({ label, value, icon: Icon, accent, trend, hint, href }: StatCardProps) {
+  const body = (
+    <>
       <div className="flex items-start justify-between gap-3">
         <span className={'flex h-9 w-9 items-center justify-center rounded-lg ' + ACCENTS[accent]}>
           <Icon className="h-4.5 w-4.5" aria-hidden />
@@ -44,7 +47,17 @@ export function StatCard({ label, value, icon: Icon, accent, trend, hint }: Stat
       {trend ? (
         <p className="mt-1.5 text-[11px] text-gray-600">vs last month</p>
       ) : null}
-    </div>
+    </>
+  )
+  return href ? (
+    <Link
+      href={href}
+      className="block rounded-xl border border-gray-800 bg-gray-900 p-4 transition hover:border-gray-600 hover:bg-gray-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+    >
+      {body}
+    </Link>
+  ) : (
+    <div className="rounded-xl border border-gray-800 bg-gray-900 p-4">{body}</div>
   )
 }
 

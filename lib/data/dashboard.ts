@@ -31,6 +31,8 @@ export type Stats = {
    * customer actually joined, which is the one an owner means by "added".
    */
   addedThisMonth: number
+  /** "YYYY-MM" in the company's zone: what Added This Month counts. */
+  thisMonth: string
   addedLastMonth: number
   /** Every count below is derived from the network registry, not from Postgres. */
   activeCustomers: number
@@ -351,6 +353,7 @@ export async function getDashboardData(companyId: number): Promise<DashboardData
     totalCustomers: customers.length,
     totalCustomersTrend: toTrend(percentChange(customers.length, existedLastMonth.length)),
     addedThisMonth: addedIn(thisMonthPrefix),
+    thisMonth: thisMonthPrefix,
     addedLastMonth: addedIn(lastMonthPrefix),
     activeCustomers: activeNow.length,
     activeCustomersTrend: toTrend(percentChange(activeNow.length, activeLastMonth.length)),

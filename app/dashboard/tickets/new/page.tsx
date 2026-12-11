@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
-import { ArrowLeft } from 'lucide-react'
+
+import { BackLink } from '@/components/ui/BackLink'
 
 import { NewTicketForm } from '@/components/tickets/NewTicketForm'
 import { listAgents } from '@/lib/data/checkoff'
@@ -36,13 +36,12 @@ export default async function NewTicketPage({
 
   return (
     <div className="space-y-4">
-      <Link
+      <BackLink
         href="/dashboard/tickets"
         className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 transition hover:text-gray-300"
       >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
         Back to tickets
-      </Link>
+      </BackLink>
 
       <NewTicketForm
         agents={agents}

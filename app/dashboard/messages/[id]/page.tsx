@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ArrowLeft } from 'lucide-react'
+
+import { BackLink } from '@/components/ui/BackLink'
 import { notFound } from 'next/navigation'
 
 import { BatchActions } from '@/components/messages/BatchActions'
@@ -61,13 +62,12 @@ export default async function BatchPage({ params }: PageProps<'/dashboard/messag
 
   return (
     <div className="max-w-4xl space-y-4">
-      <Link
+      <BackLink
         href="/dashboard/messages"
         className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 transition hover:text-gray-300"
       >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
         Back to messages
-      </Link>
+      </BackLink>
 
       <section className="space-y-3 rounded-xl border border-gray-800 bg-gray-900 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">

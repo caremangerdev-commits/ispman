@@ -129,6 +129,7 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
         <StatCard
           label="Added This Month"
           value={String(stats.addedThisMonth)}
+          href={can(role, 'view_customer_list') ? '/dashboard/customers?added=' + stats.thisMonth : undefined}
           icon={UserPlus}
           accent="blue"
           hint={'Last month: ' + stats.addedLastMonth}

@@ -1,7 +1,9 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+
+import { BackLink } from '@/components/ui/BackLink'
 import { notFound } from 'next/navigation'
-import { ArrowLeft, MapPin } from 'lucide-react'
+import { MapPin } from 'lucide-react'
 
 import { EditLeadForm } from '@/components/leads/EditLeadForm'
 import { LeadActions } from '@/components/leads/LeadActions'
@@ -57,13 +59,12 @@ export default async function LeadPage({ params }: PageProps<'/dashboard/leads/[
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4">
-      <Link
+      <BackLink
         href="/dashboard/leads"
         className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 transition hover:text-gray-300"
       >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
         Back to prospects
-      </Link>
+      </BackLink>
 
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-white">{lead.name}</h1>

@@ -1,7 +1,9 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+
+import { BackLink } from '@/components/ui/BackLink'
 import { notFound } from 'next/navigation'
-import { ArrowLeft, ArrowRight, Mail, MapPin, Phone } from 'lucide-react'
+import { ArrowRight, Mail, MapPin, Phone } from 'lucide-react'
 
 import { PaymentActions } from '@/components/payments/PaymentActions'
 import { ReceiptButton } from '@/components/payments/ReceiptModal'
@@ -82,13 +84,12 @@ export default async function PaymentDetailPage({
 
   return (
     <div className="space-y-4">
-      <Link
+      <BackLink
         href="/dashboard/payments"
         className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 transition hover:text-gray-300"
       >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
         Back to payments
-      </Link>
+      </BackLink>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

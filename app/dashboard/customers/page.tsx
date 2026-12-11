@@ -30,6 +30,11 @@ function isStatus(v: string): v is CustomerStatus {
 }
 
 /** Preserves the active query/filter when building pagination + tab links. */
+function monthName(ym: string) {
+  const [y, m] = ym.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
 function hrefWith(base: Record<string, string>, patch: Record<string, string | null>) {
   const p = new URLSearchParams(base)
   for (const [k, v] of Object.entries(patch)) {
@@ -115,7 +120,15 @@ export default async function CustomersPage({ searchParams }: PageProps<'/dashbo
         {/* The page title is in the header bar; this is just the count. */}
         <p className="text-sm text-gray-500">
           {total} {total === 1 ? 'customer' : 'customers'}
-          {hasAnyFilter(filters) ? ' matching your filters' : ' in total'}
+          {filters.addedMonth ? ' added in ' + monthName(filters.addedMonth) : hasAnyFilter(filters) ? ' matching your filters' : ' in total'}
+          {filters.addedMonth ? (
+            <>
+              {' · '}
+              <Link href={hrefWith(base, { added: null, page: null })} className="font-medium text-blue-400 hover:text-blue-300">
+                Show all
+              </Link>
+            </>
+          ) : null}
           {/* A plain link: the route sends the file, the page stays put. Same
               filters as the list, so the file is what is on screen. */}
           {mayImport && total > 0 ? (

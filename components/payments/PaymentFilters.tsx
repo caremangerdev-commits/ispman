@@ -78,7 +78,7 @@ export function PaymentFilters({
     // Any filter change invalidates the current page number.
     next.delete('page')
     const qs = next.toString()
-    router.replace(pathname + (qs ? '?' + qs : ''))
+    router.push(pathname + (qs ? '?' + qs : ''))
   }
 
   function onSearch(value: string) {

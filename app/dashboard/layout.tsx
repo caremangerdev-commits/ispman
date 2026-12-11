@@ -1,6 +1,8 @@
 import { cookies } from 'next/headers'
 import { Suspense, type ReactNode } from 'react'
 
+import { NavTracker } from '@/components/ui/BackLink'
+
 import { ActingBanner, ACTING_BANNER_OFFSET } from '@/components/platform/ActingBanner'
 import { CurrencyProvider } from '@/components/money/Currency'
 import { companySymbol } from '@/lib/data/currency'
@@ -106,6 +108,10 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
       <MobileTabBar items={tabs} />
 
+      {/* Counts pages in this tab so "Back to …" links can step back. */}
+      <Suspense fallback={null}>
+        <NavTracker />
+      </Suspense>
       {/* Reads ?toast= from the URL, so it needs a Suspense boundary. */}
       <Suspense fallback={null}>
         <Toast />

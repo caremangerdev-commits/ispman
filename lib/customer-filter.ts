@@ -48,6 +48,8 @@ export type FilterableCustomer = SearchableCustomer & {
   /** Migration 0005. wireless or wired. */
   connection_type?: ConnectionType | null
   sms_opted_out?: boolean
+  /** "YYYY-MM-DD", the day the customer was added. */
+  date_added?: string | null
 }
 
 export type CustomerFilters = {
@@ -91,6 +93,8 @@ export type CustomerFilters = {
   expiringWithinDays: number | null
   /** Owing at least this much. Null means no balance constraint. */
   owingAtLeast: number | null
+  /** Added in this month, "YYYY-MM" (the dashboard's Added This Month). Null means any. */
+  addedMonth?: string | null
 }
 
 export const NO_FILTERS: CustomerFilters = {
@@ -158,6 +162,8 @@ export function matchesFilters(c: FilterableCustomer, f: CustomerFilters): boole
   }
 
   if (f.owingAtLeast !== null && amountOwing(c) < f.owingAtLeast) return false
+
+  if (f.addedMonth && (c.date_added ?? '').slice(0, 7) !== f.addedMonth) return false
 
   // Search last: it is the most expensive of these and the others eliminate
   // more rows per comparison.
@@ -236,6 +242,7 @@ export function filtersFromParams(
     servicePlanId: num('plan'),
     expiringWithinDays: num('expiring'),
     owingAtLeast: num('owing'),
+    addedMonth: /^\d{4}-\d{2}$/.test((get('added') ?? '').trim()) ? (get('added') ?? '').trim() : null,
   }
 }
 
@@ -252,6 +259,7 @@ export function filtersToParams(f: CustomerFilters): Record<string, string> {
   if (f.servicePlanId !== null) out.plan = String(f.servicePlanId)
   if (f.expiringWithinDays !== null) out.expiring = String(f.expiringWithinDays)
   if (f.owingAtLeast !== null) out.owing = String(f.owingAtLeast)
+  if (f.addedMonth) out.added = f.addedMonth
   return out
 }
 
@@ -318,6 +326,11 @@ export function describeFilterParts(f: CustomerFilters, names: FilterNames = {})
   if (f.owingAtLeast !== null) {
     const amount = names.currency ? names.currency(f.owingAtLeast) : String(f.owingAtLeast)
     parts.push({ key: 'owingAtLeast', text: 'owing ' + amount + ' or more' })
+  }
+  if (f.addedMonth) {
+    const [y, m] = f.addedMonth.split('-').map(Number)
+    const month = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    parts.push({ key: 'addedMonth', text: 'added in ' + month })
   }
   if (f.query) parts.push({ key: 'query', text: 'matching "' + f.query + '"' })
 

@@ -69,7 +69,7 @@ export function CustomerFilterBar({
     // one filter is not page 4 of another.
     next.delete('page')
     const qs = next.toString()
-    startTransition(() => router.replace(pathname + (qs ? '?' + qs : '')))
+    startTransition(() => router.push(pathname + (qs ? '?' + qs : '')))
   }
 
   function clearAll() {
@@ -79,7 +79,7 @@ export function CustomerFilterBar({
     }
     next.delete('page')
     const qs = next.toString()
-    startTransition(() => router.replace(pathname + (qs ? '?' + qs : '')))
+    startTransition(() => router.push(pathname + (qs ? '?' + qs : '')))
   }
 
   const active = Boolean(

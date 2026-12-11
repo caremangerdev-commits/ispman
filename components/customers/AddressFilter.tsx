@@ -40,7 +40,7 @@ export function AddressFilter({
     // ENDEAVOUR is rarely page 4 of MT ZION.
     next.delete('page')
     const qs = next.toString()
-    startTransition(() => router.replace(pathname + (qs ? '?' + qs : '')))
+    startTransition(() => router.push(pathname + (qs ? '?' + qs : '')))
   }
 
   return (
