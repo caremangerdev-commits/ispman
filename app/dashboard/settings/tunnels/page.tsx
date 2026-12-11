@@ -7,6 +7,7 @@ import { listRouterTunnels } from '@/lib/data/tunnels'
 import { can } from '@/lib/permissions'
 import { getSchemaCapabilities } from '@/lib/schema'
 import { getSession } from '@/lib/session'
+import { tenantClient } from '@/lib/supabase/tenant'
 import { canOpenSetting } from '@/lib/settings-nav'
 import { readHandshakes, tunnelServer, tunnelSyncConfigured } from '@/lib/tunnels/server'
 import { tunnelStatus } from '@/lib/tunnels/status'
@@ -53,7 +54,15 @@ export default async function RouterTunnelsPage() {
     )
   }
 
-  const [tunnels, handshakes] = await Promise.all([listRouterTunnels(company.id), readHandshakes()])
+  const [tunnels, handshakes, logins] = await Promise.all([
+    listRouterTunnels(company.id),
+    readHandshakes(),
+    // Only whether a login is stored, never the login itself.
+    caps.routerLogins
+      ? tenantClient().from('router_tunnels').select('id').eq('company_id', company.id).not('api_secret', 'is', null)
+      : Promise.resolve({ data: [] as { id: number }[] }),
+  ])
+  const withLogin = new Set(((logins.data ?? []) as { id: number }[]).map((r) => r.id))
   const server = tunnelServer()
   const now = new Date()
   const serviceLabel = new Map<string, string>(ROUTER_SERVICES.map((s) => [s.value, s.label]))
@@ -68,6 +77,7 @@ export default async function RouterTunnelsPage() {
       tunnelIp: t.tunnelIp,
       services: t.services.map((s) => serviceLabel.get(s) ?? s),
       hasKey: t.publicKey !== null,
+      hasLogin: withLogin.has(t.id),
       keyPrefix: t.publicKey ? shortKey(t.publicKey) : null,
       status,
       statusText: text,

@@ -51,6 +51,8 @@ export type TunnelView = {
   tunnelIp: string
   services: string[]
   hasKey: boolean
+  /** ISPMan can log in to read its ports, traffic and health. */
+  hasLogin: boolean
   keyPrefix: string | null
   status: TunnelStatus
   statusText: string
@@ -729,27 +731,50 @@ function RouterRow({
   const finished = tunnel.hasKey && tunnel.status === 'up'
 
   return (
-    <li className="space-y-3 px-4 py-3">
-      <div className={'flex flex-wrap items-center gap-3' + (revoked ? ' opacity-50' : '')}>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-gray-200">{tunnel.name}</p>
-          <p className="mt-0.5 text-[11px] text-gray-500">
-            <span className="font-mono text-gray-400">{tunnel.tunnelIp}</span>
-            {' · '}{tunnel.services.join(', ')}
-            {' · added '}{tunnel.createdText}
-          </p>
+    <li className="space-y-3 px-4 py-4">
+      <div className={'space-y-3' + (revoked ? ' opacity-50' : '')}>
+        {/* Name first and whole, on its own line: it is how a router is told
+            apart from the others, so it is never cut short by the buttons. */}
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
+          <div className="min-w-0">
+            <p className="break-words text-base font-semibold text-white">{tunnel.name}</p>
+            <p className="mt-0.5 text-xs text-gray-400">
+              <span className="font-mono text-gray-300">{tunnel.tunnelIp}</span>
+              {' · '}{tunnel.services.join(', ')}
+              {' · added '}{tunnel.createdText}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {revoked ? (
+              <span className="rounded bg-gray-800 px-2 py-0.5 text-[11px] font-semibold text-gray-400">
+                Revoked {tunnel.revokedText}
+              </span>
+            ) : (
+              <>
+                <span className={'rounded px-2 py-0.5 text-[11px] font-semibold ' + STATUS_CLS[tunnel.status]}>
+                  {tunnel.statusText}
+                </span>
+                {tunnel.hasKey ? (
+                  <span
+                    className={
+                      'rounded px-2 py-0.5 text-[11px] font-semibold ' +
+                      (tunnel.hasLogin ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-300')
+                    }
+                    title={
+                      tunnel.hasLogin
+                        ? 'ISPMan can read this router: ports, traffic, health.'
+                        : 'ISPMan cannot log in to this router yet. Press Get setup command and run it on the router.'
+                    }
+                  >
+                    {tunnel.hasLogin ? 'ISPMan login set' : 'No ISPMan login'}
+                  </span>
+                ) : null}
+              </>
+            )}
+          </div>
         </div>
-        {revoked ? (
-          <span className="shrink-0 rounded bg-gray-800 px-2 py-0.5 text-[11px] font-semibold text-gray-400">
-            Revoked {tunnel.revokedText}
-          </span>
-        ) : (
-          <span className={'shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold ' + STATUS_CLS[tunnel.status]}>
-            {tunnel.statusText}
-          </span>
-        )}
         {!revoked ? (
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {!finished ? (
               <button type="button" onClick={() => onContinue(tunnel.id)} className={smallButton}>
                 Continue setup
