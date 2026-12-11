@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 
+import { modelPicture } from '@/app/actions/radios'
+import { Picture } from '@/components/network/AccessPointPopup'
+import { RouterFrontPanel } from '@/components/network/RouterFrontPanel'
+import type { RouterPort } from '@/lib/routeros/api'
+
 /**
  * A router's health and its traffic right now, drawn while the page is open.
  *
@@ -29,6 +34,7 @@ type Reading = {
   power: { name: string; state: string }[]
   downBps: number | null
   upBps: number | null
+  ports?: RouterPort[]
 }
 
 type Failure = { ok: false; error: string }
@@ -116,6 +122,16 @@ export function RouterLive({ tunnelId }: { tunnelId: number }) {
   }, [tunnelId])
 
   const last = samples[samples.length - 1]
+  const board = last?.board ?? null
+  const [photo, setPhoto] = useState<{ board: string; image: string | null; canEdit: boolean } | null>(null)
+  useEffect(() => {
+    if (!board) return
+    let gone = false
+    modelPicture(board)
+      .then((r) => { if (!gone) setPhoto({ board, ...r }) })
+      .catch(() => {})
+    return () => { gone = true }
+  }, [board])
   const down = samples.map((s) => s.downBps ?? 0)
   const up = samples.map((s) => s.upBps ?? 0)
   const max = Math.max(...down, ...up, 1)
@@ -132,6 +148,23 @@ export function RouterLive({ tunnelId }: { tunnelId: number }) {
 
   return (
     <div className="mt-4 space-y-4">
+      {last.ports?.length ? (
+        <div className="flex flex-wrap items-start gap-3">
+          {photo && (photo.image || photo.canEdit) ? (
+            <Picture
+              model={photo.board}
+              src={photo.image ?? undefined}
+              kind="router"
+              canEdit={photo.canEdit}
+              size="h-20 w-28"
+              onSaved={(_m, image) => setPhoto({ ...photo, image })}
+            />
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <RouterFrontPanel board={last.board} ports={last.ports} uplinks={last.uplinks} />
+          </div>
+        </div>
+      ) : null}
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <p className="text-[10px] uppercase tracking-wider text-gray-500">

@@ -6,7 +6,7 @@ import { logEvent } from '@/lib/audit'
 import { secretStorageReady } from '@/lib/crypto'
 import {
   addExtraLogin, apView, cancelWaiting, checkOneRadio, enableOneRadio, listExtraLogins, queueRadios, radioLoginSummary,
-  recentJobs, rememberLogin, removeExtraLogin, saveRadioLogin, savePicture,
+  picturesFor, recentJobs, rememberLogin, removeExtraLogin, saveRadioLogin, savePicture,
   type ApView, type ExtraLoginSummary, type RadioJob, type RadioLoginSummary, type RadioStep,
 } from '@/lib/network/radio-jobs'
 import { can } from '@/lib/permissions'
@@ -188,6 +188,17 @@ export async function openAccessPoint(deviceId: number): Promise<ApView & { canE
   }
   const view = await apView(session.company.id, deviceId)
   return { ...view, canEdit: can(session.profile.role, 'manage_router_tunnels') }
+}
+
+/** The company's own photo of a model (radio or router), and whether this person may change it. */
+export async function modelPicture(model: string): Promise<{ image: string | null; canEdit: boolean }> {
+  const session = await getSession()
+  if (!can(session.profile.role, 'view_network_infrastructure')) return { image: null, canEdit: false }
+  const found = await picturesFor(session.company.id, [model])
+  return {
+    image: Object.values(found)[0] ?? null,
+    canEdit: can(session.profile.role, 'manage_router_tunnels'),
+  }
 }
 
 export async function saveRadioPicture(model: string, image: string | null): Promise<SimpleResult> {

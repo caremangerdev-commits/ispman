@@ -410,6 +410,19 @@ export type RouterLive = {
   downBps: number | null
   /** Bits per second leaving on the uplinks, added up: what customers are uploading. */
   upBps: number | null
+  /** Every physical port, for the front-panel drawing. Empty if the router would not list them. */
+  ports: RouterPort[]
+}
+
+export type RouterPort = {
+  /** What the tenant calls it now, e.g. "ether1-WAN". */
+  name: string
+  /** What it is on the box, e.g. "ether1", "sfp-sfpplus1". Places it on the drawing. */
+  defaultName: string
+  /** Cable in and link up. */
+  running: boolean
+  disabled: boolean
+  comment: string | null
 }
 
 const num = (raw: string | undefined): number | null => {
@@ -538,9 +551,30 @@ export async function readRouterLive(
     }
   }
 
+  const ports: RouterPort[] = []
+  try {
+    const rows = await session.command(
+      '/interface/ethernet/print',
+      '=.proplist=name,default-name,running,disabled,comment'
+    )
+    for (const row of rows) {
+      if (!row.name) continue
+      ports.push({
+        name: row.name,
+        defaultName: row['default-name'] || row.name,
+        running: row.running === 'true',
+        disabled: row.disabled === 'true',
+        comment: row.comment || null,
+      })
+    }
+  } catch {
+    // Older or unusual boards: the drawing is left out, nothing else is.
+  }
+
   const total = num(resource?.['total-memory'])
   const free = num(resource?.['free-memory'])
   return {
+    ports,
     cpu: num(resource?.['cpu-load']),
     memory: total && free !== null ? Math.round(((total - free) / total) * 100) : null,
     uptime: resource?.uptime ?? null,

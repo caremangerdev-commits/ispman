@@ -40,7 +40,7 @@ function rate(bps: number | null | undefined): string | null {
 }
 
 /** A picture file made small enough to keep: 320 px on its longest side, as WebP. */
-function shrink(file: File): Promise<string> {
+export function shrink(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     const url = URL.createObjectURL(file)
@@ -60,7 +60,7 @@ function shrink(file: File): Promise<string> {
   })
 }
 
-function Picture({
+export function Picture({
   model, src, kind, canEdit, size, onSaved,
 }: {
   model: string | null
