@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 
 import { can } from '@/lib/permissions'
+import { syncPlanSpeedsQuietly } from '@/lib/radius/speeds'
 import { getSchemaCapabilities } from '@/lib/schema'
 import { getSession } from '@/lib/session'
 import { tenantClient } from '@/lib/supabase/tenant'
@@ -79,6 +80,7 @@ export async function saveServicePlan(
 
   if (error) return { ok: false, error: friendly(error, 'plan') }
 
+  await syncPlanSpeedsQuietly(company.id)
   revalidatePath('/dashboard/settings/service-plans')
   return { ok: true }
 }
@@ -92,6 +94,7 @@ export async function toggleServicePlan(formData: FormData) {
   const db = tenantClient()
   await db.from('service_plans').update({ status: next }).eq('company_id', company.id).eq('id', id)
 
+  await syncPlanSpeedsQuietly(company.id)
   revalidatePath('/dashboard/settings/service-plans')
 }
 
@@ -117,6 +120,7 @@ export async function deleteServicePlan(formData: FormData) {
 
   if (error) throw new Error('Could not delete plan: ' + error.message)
 
+  await syncPlanSpeedsQuietly(company.id)
   revalidatePath('/dashboard/settings/service-plans')
   revalidatePath('/dashboard/customers')
 }

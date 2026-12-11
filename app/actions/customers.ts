@@ -17,6 +17,7 @@ import { formatCurrencyExact } from '@/lib/format'
 import { parseGps } from '@/lib/gps'
 import { can, type Permission } from '@/lib/permissions'
 import { parseYmd, toExpiryRule } from '@/lib/billing'
+import { syncPlanSpeedsQuietly } from '@/lib/radius/speeds'
 import { getDefaultBillDate, getDefaultMonthlyRate, getExpiryClock } from '@/lib/data/company'
 import { describeMacHolders, findMacHolders, type MacHolder } from '@/lib/data/mac-holders'
 import { FIRST_MONTH_EVENTS, provisionPlan, type ProvisionPlan } from '@/lib/data/provision'
@@ -592,6 +593,9 @@ export async function updateCustomer(
     addonChange,
     actor: profile.email,
   })
+
+  // A new plan (or MAC) changes the speed sent to a switched-on router.
+  await syncPlanSpeedsQuietly(company.id)
 
   revalidatePath('/dashboard/customers/' + id)
   revalidatePath('/dashboard/customers')

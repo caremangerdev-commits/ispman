@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle, Ban, Check, Copy, KeyRound, Plus, Terminal, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Ban, Check, Copy, Gauge, KeyRound, Plus, Terminal, Trash2, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useRef, useState } from 'react'
 import { useFormStatus } from 'react-dom'
@@ -11,6 +11,7 @@ import {
   type TunnelActionResult,
 } from '@/app/actions/tunnels'
 import { CutoffPanel } from '@/components/settings/CutoffPanel'
+import { PlanSpeedsPanel } from '@/components/settings/PlanSpeedsPanel'
 import { settingsInput } from '@/components/settings/Modal'
 import type { TunnelStatus } from '@/lib/tunnels/status'
 import {
@@ -726,6 +727,7 @@ function RouterRow({
 }) {
   const [panel, setPanel] = useState<Panel>(null)
   const [cutoffOpen, setCutoffOpen] = useState(false)
+  const [speedsOpen, setSpeedsOpen] = useState(false)
   const toggle = (p: Exclude<Panel, null>) => setPanel((cur) => (cur === p ? null : p))
   const revoked = tunnel.revokedText !== null
   const finished = tunnel.hasKey && tunnel.status === 'up'
@@ -811,6 +813,12 @@ function RouterRow({
                 Disconnected page
               </button>
             ) : null}
+            {finished ? (
+              <button type="button" onClick={() => setSpeedsOpen(true)} className={smallButton}>
+                <Gauge className="h-3 w-3" aria-hidden />
+                Plan speeds
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => toggle('revoke')}
@@ -828,6 +836,7 @@ function RouterRow({
       {panel === 'commands' ? <CommandsPanel key="commands" id={tunnel.id} /> : null}
       {panel === 'replace' ? <ReplaceKeyPanel key="replace" id={tunnel.id} /> : null}
       {panel === 'revoke' ? <RevokePanel key="revoke" id={tunnel.id} name={tunnel.name} /> : null}
+      {speedsOpen ? <PlanSpeedsPanel tunnelId={tunnel.id} name={tunnel.name} onClose={() => setSpeedsOpen(false)} /> : null}
       {cutoffOpen ? <CutoffPanel tunnelId={tunnel.id} name={tunnel.name} onClose={() => setCutoffOpen(false)} /> : null}
     </li>
   )
