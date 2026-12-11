@@ -69,6 +69,23 @@ export async function latestGrant(
 
   if (!row || !row.paid_on) return null
 
+  // A GRANT GOES STALE when a month has been charged since it. The guard's
+  // "balance before equals what the grant left" test was written for paying
+  // off the rest of the same month, but a customer who pays 3,500 a month and
+  // is charged 3,500 a month comes back to that same balance every month, and
+  // the October grant went on matching November's and December's payments:
+  // they were recorded as "access already granted" and never extended (Pauline
+  // Daley and Sherica Myres, WCN, cut off 5 Dec 2026 with nothing owed). A
+  // charge raised after the grant's payment means a new month is being paid
+  // for, so that grant no longer speaks for it.
+  const { count: newer } = await db
+    .from('bill_charges')
+    .select('id', { count: 'exact', head: true })
+    .eq('company_id', companyId)
+    .eq('customer_id', customerId)
+    .gt('charged_on', row.paid_on)
+  if ((newer ?? 0) > 0) return null
+
   return {
     paymentId: row.id,
     periodStart: row.billing_period_start,
