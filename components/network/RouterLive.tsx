@@ -149,20 +149,19 @@ export function RouterLive({ tunnelId }: { tunnelId: number }) {
   return (
     <div className="mt-4 space-y-4">
       {last.ports?.length ? (
-        <div className="flex flex-wrap items-start gap-3">
+        <div className="space-y-2">
+          <RouterFrontPanel board={last.board} ports={last.ports} uplinks={last.uplinks} />
           {photo && (photo.image || photo.canEdit) ? (
             <Picture
               model={photo.board}
               src={photo.image ?? undefined}
               kind="router"
               canEdit={photo.canEdit}
-              size="h-20 w-28"
+              size={photo.image ? 'h-36 w-full' : 'h-9 w-full'}
+              emptyText={'Add your own photo of the ' + photo.board}
               onSaved={(_m, image) => setPhoto({ ...photo, image })}
             />
           ) : null}
-          <div className="min-w-0 flex-1">
-            <RouterFrontPanel board={last.board} ports={last.ports} uplinks={last.uplinks} />
-          </div>
         </div>
       ) : null}
       <div>

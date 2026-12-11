@@ -61,8 +61,10 @@ export function shrink(file: File): Promise<string> {
 }
 
 export function Picture({
-  model, src, kind, canEdit, size, onSaved,
+  model, src, kind, canEdit, size, onSaved, emptyText,
 }: {
+  /** Words instead of the outline drawing while there is no picture. */
+  emptyText?: string
   model: string | null
   src: string | undefined
   kind: string
@@ -93,6 +95,8 @@ export function Picture({
   const body = src ? (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={src} alt={model ?? 'Radio'} className="h-full w-full object-contain" />
+  ) : emptyText ? (
+    <span className="px-2 text-[11px] text-gray-500">{emptyText}</span>
   ) : (
     <DeviceIcon kind={kind} className="h-2/3 w-2/3 text-gray-500" />
   )

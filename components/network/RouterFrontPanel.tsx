@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import type { RouterPort } from '@/lib/routeros/api'
 
@@ -214,6 +214,24 @@ export function RouterFrontPanel({
   uplinks: string[]
 }) {
   const [picked, setPicked] = useState<string | null>(null)
+  // The whole faceplate is shrunk to the card's width instead of scrolling,
+  // like a photo would be: a router is read at a glance or not at all.
+  const box = useRef<HTMLDivElement>(null)
+  const plate = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState({ scale: 1, height: 0 })
+  useLayoutEffect(() => {
+    const outer = box.current
+    const inner = plate.current
+    if (!outer || !inner) return
+    const measure = () => {
+      const scale = Math.min(1, outer.clientWidth / Math.max(1, inner.scrollWidth))
+      setFit({ scale, height: inner.offsetHeight * scale })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(outer)
+    return () => ro.disconnect()
+  }, [ports.length, board])
   if (!ports.length) return null
   const { layout, known } = layoutFor(board, ports)
   const byDefault = new Map(ports.map((p) => [p.defaultName, p]))
@@ -226,10 +244,12 @@ export function RouterFrontPanel({
 
   return (
     <div>
-      <div className="overflow-x-auto pb-1">
+      <div ref={box} className="w-full overflow-hidden" style={{ height: fit.height || undefined }}>
         <div
+          ref={plate}
+          style={{ transform: 'scale(' + fit.scale + ')', transformOrigin: 'top left', width: 'max-content' }}
           className={
-            'inline-flex min-w-full items-center gap-3 rounded-md border border-black/70 px-3 py-2 ' +
+            'inline-flex items-center gap-3 rounded-md border border-black/70 px-3 py-2 ' +
             'shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_2px_6px_rgba(0,0,0,0.35)] ' + FINISH[layout.finish]
           }
         >
