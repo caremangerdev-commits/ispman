@@ -254,8 +254,7 @@ export function RouterFrontPanel({
           }
         >
           <span className="flex shrink-0 flex-col gap-1 pr-1">
-            <span className="text-[10px] font-bold tracking-wide text-[#f1f3f5]">MikroTik</span>
-            <span className="text-[8px] font-semibold text-[#c3c8ce]">{board ?? layout.name}</span>
+            <span className="text-[10px] font-bold text-[#f1f3f5]">{board ?? layout.name}</span>
             <span className="flex items-center gap-1 text-[7px] text-[#c3c8ce]">
               <span aria-hidden="true" className="block h-1.5 w-1.5 rounded-full bg-[#3b82f6] shadow-[0_0_4px_rgba(59,130,246,0.9)]" />
               PWR
