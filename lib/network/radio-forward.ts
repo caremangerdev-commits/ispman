@@ -85,6 +85,7 @@ export async function ensureRadioForwards(
 ): Promise<Map<number, number>> {
   const out = new Map<number, number>()
   if (radios.length === 0) return out
+  let changed = false
   await withRouter(target(router), async (session) => {
     await ensureShared(session)
     const rows = await session.command(
@@ -130,9 +131,13 @@ export async function ensureRadioForwards(
             '=comment=' + comment
           )
         }
+        changed = true
       }
       out.set(radio.id, Number(port))
     }
   })
+  // Fresh rules take a moment on the router: a connection made at once can be
+  // refused, which would read as "SSH is off".
+  if (changed) await new Promise((r) => setTimeout(r, 2000))
   return out
 }
