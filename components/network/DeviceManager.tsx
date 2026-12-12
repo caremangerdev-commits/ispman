@@ -151,6 +151,12 @@ function AddForm({ onDone }: { onDone: () => void }) {
         </>
       )}
       <Note state={state} />
+      <p className="text-xs text-gray-500">
+        Step by step:{' '}
+        <Link href="/dashboard/help/add-network-devices" className="text-blue-400 hover:underline">
+          Add network devices and Ubiquiti radios
+        </Link>
+      </p>
     </form>
   )
 }

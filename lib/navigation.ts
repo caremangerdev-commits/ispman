@@ -94,7 +94,7 @@ const SECTIONS: NavSection[] = [
   },
   {
     heading: 'Support',
-    requireAny: ['view_support_tickets', 'create_ticket', 'manage_company_settings'],
+    requireAny: ['view_support_tickets', 'create_ticket', 'manage_company_settings', 'view_network_infrastructure'],
     items: [
       { label: 'Tickets', href: '/dashboard/tickets', icon: 'lifeBuoy', permission: 'view_support_tickets' },
       { label: 'New Ticket', href: '/dashboard/tickets/new', icon: 'messageSquare', permission: 'create_ticket' },
@@ -102,6 +102,8 @@ const SECTIONS: NavSection[] = [
       // (declaring an outage is manage_company_settings), but it lives here
       // beside tickets — both are the customer's experience of the service.
       { label: 'Outages', href: '/dashboard/incidents', icon: 'alertTriangle', permission: 'manage_company_settings' },
+      // Step-by-step guides. Each guide is shown to the roles that use its pages.
+      { label: 'Help', href: '/dashboard/help', icon: 'lifeBuoy', permission: 'view_network_infrastructure' },
     ],
   },
   {
@@ -142,6 +144,7 @@ const TITLES: { match: RegExp; title: string }[] = [
   { match: /^\/dashboard\/tickets\/[^/]+$/, title: 'Ticket Details' },
   { match: /^\/dashboard\/tickets$/, title: 'Tickets' },
   { match: /^\/dashboard\/incidents$/, title: 'Outages' },
+  { match: /^\/dashboard\/help(\/[^/]+)?$/, title: 'Help' },
   { match: /^\/dashboard\/network$/, title: 'Network' },
   { match: /^\/dashboard\/network\/devices$/, title: 'Devices' },
   { match: /^\/dashboard\/network\/sites$/, title: 'Sites' },
