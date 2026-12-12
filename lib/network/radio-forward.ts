@@ -10,9 +10,10 @@ import { ROUTER_INTERFACE_NAME } from '@/lib/tunnels/wireguard'
  *
  * Same idea as lib/olt/forward.ts, made to scale to a hundred radios:
  *
- *   per radio   two dst-nat rules on one port of the router's tunnel address,
- *               TCP to the radio's SSH and UDP to its SNMP, both commented
- *               "ISPMan device #<id>"
+ *   per radio   three dst-nat rules on the router's tunnel address, all
+ *               commented "ISPMan device #<id>": TCP and UDP on one port to
+ *               the radio's SSH and SNMP, and TCP on a second port to its web
+ *               page (HTTPS), used when a radio has SSH switched off
  *   shared      one masquerade (the radio answers the router, whatever its own
  *               gateway is) and one forward accept for connections that came
  *               in on the tunnel AND were dst-natted, commented "ISPMan
@@ -33,6 +34,11 @@ export function radioRuleComment(deviceId: number): string {
 /** OLTs use 23000-42999; radios get 43000-62999. */
 export function radioForwardPort(deviceId: number): number {
   return 43000 + (deviceId % 20000)
+}
+
+/** The radio's web page (HTTPS), for radios with SSH off: 63000-65499. */
+export function radioWebPort(deviceId: number): number {
+  return 63000 + (deviceId % 2500)
 }
 
 function target(router: PollTarget) {
@@ -97,22 +103,27 @@ export async function ensureRadioForwards(
     for (const radio of radios) {
       const comment = radioRuleComment(radio.id)
       const port = String(radioForwardPort(radio.id))
+      const web = String(radioWebPort(radio.id))
+      const want: [string, string, string][] = [
+        ['tcp', port, String(sshPort)],
+        ['udp', port, '161'],
+        ['tcp', web, '443'],
+      ]
       const have = byComment.get(comment) ?? []
-      const tcp = have.find((r) => r.protocol === 'tcp')
-      const udp = have.find((r) => r.protocol === 'udp')
       const right =
-        have.length === 2 &&
-        tcp?.['dst-port'] === port && tcp['to-addresses'] === radio.ip && tcp['to-ports'] === String(sshPort) &&
-        udp?.['dst-port'] === port && udp['to-addresses'] === radio.ip && udp['to-ports'] === '161'
+        have.length === want.length &&
+        want.every(([proto, dst, to]) =>
+          have.some((r) => r.protocol === proto && r['dst-port'] === dst && r['to-addresses'] === radio.ip && r['to-ports'] === to)
+        )
       if (!right) {
         for (const r of have) if (r['.id']) await session.command('/ip/firewall/nat/remove', '=.id=' + r['.id'])
-        for (const [protocol, to] of [['tcp', String(sshPort)], ['udp', '161']] as const) {
+        for (const [protocol, dst, to] of want) {
           await session.command(
             '/ip/firewall/nat/add',
             '=chain=dstnat',
             '=in-interface=' + ROUTER_INTERFACE_NAME,
             '=protocol=' + protocol,
-            '=dst-port=' + port,
+            '=dst-port=' + dst,
             '=action=dst-nat',
             '=to-addresses=' + radio.ip,
             '=to-ports=' + to,

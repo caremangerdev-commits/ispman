@@ -5,7 +5,8 @@ import { randomBytes } from 'node:crypto'
 import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { routerLoginFor, type PollTarget } from '@/lib/data/router-logins'
 import { checkRadio, cleanCfgValue, cleanCommunity, enableSnmp, RadioError, type RadioLook, type RadioOutcome } from '@/lib/network/airos'
-import { ensureRadioForwards } from '@/lib/network/radio-forward'
+import { checkRadioWeb, enableSnmpWeb } from '@/lib/network/airos-web'
+import { ensureRadioForwards, radioWebPort } from '@/lib/network/radio-forward'
 import { readRadio, readStations, snmpAnswers, type RadioReading, type Station } from '@/lib/network/radio-snmp'
 import { deviceCustomers } from '@/lib/data/customer-devices'
 import { tenantClient } from '@/lib/supabase/tenant'
@@ -348,6 +349,10 @@ async function withLogins<T>(
   throw last
 }
 
+/** SSH refused outright: the radio is there but has SSH switched off. */
+const sshOff = (err: unknown) =>
+  err instanceof RadioError && err.outcome === 'unreachable' && /ECONNREFUSED/.test(err.message)
+
 const via = (l: FullLogin) => (l.ref === null ? '' : ' with "' + l.label + '"')
 
 /** Log in and look: firmware, and how SNMP is set now. Changes nothing on the radio. */
@@ -371,7 +376,23 @@ export async function checkOneRadio(companyId: number, deviceId: number): Promis
       look,
     }
   } catch (err) {
-    return describe(err)
+    if (!sshOff(err)) return describe(err)
+    // SSH is off on this radio: look through its web page instead.
+    try {
+      const { value: look, login } = await withLogins(d, logins, (l, router) =>
+        checkRadioWeb({ host: router.tunnelIp, port: radioWebPort(d.id), user: l.user, password: l.password })
+      )
+      if (!look.airos) {
+        return { outcome: 'not_airos', message: 'Signed in, but this is not an airOS radio. ISPMan will leave it alone.', look }
+      }
+      return {
+        outcome: 'checked',
+        message: 'Signed in to its web page' + via(login) + ' (SSH is off). SNMP is ' + (look.snmp.status === 'enabled' ? 'on' : 'off') + '.',
+        look,
+      }
+    } catch (webErr) {
+      return describe(webErr)
+    }
   }
 }
 
@@ -387,14 +408,25 @@ export async function enableOneRadio(companyId: number, deviceId: number): Promi
   try {
     const contact = main.contact || (await companyName(companyId))
     const location = await locationFor(companyId, d)
-    const { value: res, login, router, port } = await withLogins(d, logins, (l, r, p) =>
-      enableSnmp(
-        { host: r.tunnelIp, port: p, user: l.user, password: l.password },
-        { community: main.community, contact, location }
+    const values = { community: main.community, contact, location }
+    let web = false
+    let done
+    try {
+      done = await withLogins(d, logins, (l, r, p) =>
+        enableSnmp({ host: r.tunnelIp, port: p, user: l.user, password: l.password }, values)
       )
-    )
+    } catch (err) {
+      if (!sshOff(err)) throw err
+      // SSH is off on this radio: make the same change through its web page.
+      web = true
+      done = await withLogins(d, logins, (l, r) =>
+        enableSnmpWeb({ host: r.tunnelIp, port: radioWebPort(d.id), user: l.user, password: l.password }, values)
+      )
+    }
+    const { value: res, login, router, port } = done
+    const how = web ? ' through its web page (SSH is off)' : ''
     if (!res.applied) {
-      step = { outcome: 'done', message: 'Saved' + via(login) + '. This radio applies it when it next restarts.' }
+      step = { outcome: 'done', message: 'Saved' + how + via(login) + '. This radio applies it when it next restarts.' }
     } else {
       // The radio reloads its settings in the background; give it time.
       let name: string | null = null
@@ -403,8 +435,8 @@ export async function enableOneRadio(companyId: number, deviceId: number): Promi
         name = await snmpAnswers(router.tunnelIp, port, main.community)
       }
       step = name !== null
-        ? { outcome: 'done', message: 'SNMP is on and answering' + via(login) + '.' }
-        : { outcome: 'done', message: 'Saved and applied' + via(login) + '. SNMP is not answering yet; ISPMan will keep trying.' }
+        ? { outcome: 'done', message: 'SNMP is on and answering' + how + via(login) + '.' }
+        : { outcome: 'done', message: 'Saved and applied' + how + via(login) + '. SNMP is not answering yet; ISPMan will keep trying.' }
     }
   } catch (err) {
     step = describe(err)
