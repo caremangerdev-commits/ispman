@@ -18,6 +18,8 @@ import { homePathFor } from '@/lib/home'
 import { visibleNav } from '@/lib/navigation'
 import { can, ROLE_LABELS } from '@/lib/permissions'
 import { displayName, getSession } from '@/lib/session'
+import { routersNeedingSetup } from '@/lib/data/router-readiness'
+import { RouterSetupReminder } from '@/components/settings/RouterSetupReminder'
 import { collapsedFromCookie, SIDEBAR_COOKIE } from '@/lib/shell'
 
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
@@ -30,7 +32,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // settings, every page — follows it. `profile` is untouched by the switch, so
   // the operator is still themselves, with their own role and their own user id.
   const { profile, company, authUser, actingAs } = await getSession()
-  const [{ items, unread }, settings, symbol, cookieStore] = await Promise.all([
+  const [{ items, unread }, settings, symbol, cookieStore, needSetup] = await Promise.all([
     // No online-payment alerts for a role that may not see a customer's money.
     getNotifications(company.id, { money: can(profile.role, 'view_customer_billing_history') }),
     getGeneralSettings(company.id),
@@ -42,6 +44,8 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     // right width — see lib/shell.ts. The layout was already dynamic; the
     // Supabase server client reads cookies to resolve the session above.
     cookies(),
+    // Routers still waiting for their setup command, for people who run it.
+    can(profile.role, 'manage_router_tunnels') ? routersNeedingSetup(company.id) : Promise.resolve([]),
   ])
 
   const name = displayName(profile)
@@ -103,6 +107,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
           roleLabel={ROLE_LABELS[profile.role]}
           timezone={settings.timezone}
         />
+        <RouterSetupReminder routers={needSetup} />
         {children}
       </ShellMain>
 
