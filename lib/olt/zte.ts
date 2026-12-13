@@ -395,9 +395,13 @@ async function readOnusOnPort(session: TelnetSession, port: string): Promise<Olt
   // Three more questions, asked only of a port with someone working on it: an
   // offline ONU sends no light and has no router behind it to be seen.
   const anyWorking = [...states.values()].some((s) => s.toLowerCase() === 'working')
-  const rx = anyWorking ? parsePortPower(await run(session, 'show pon power onu-rx ' + port)) : new Map<number, number>()
-  const tx = anyWorking ? parsePortPower(await run(session, 'show pon power olt-rx ' + port)) : new Map<number, number>()
-  const macs = anyWorking ? parsePortMacs(await run(session, 'show mac gpon olt ' + port)) : new Map<number, string[]>()
+  // THE LIGHT READINGS ASK EVERY ONU ON THE PORT IN TURN, so a full port
+  // (a hundred or more ONUs) takes far longer than the usual wait. The wait
+  // grows with the number of ONUs: about a second each, up to three minutes.
+  const slow = Math.min(180_000, 15_000 + base.size * 1_000)
+  const rx = anyWorking ? parsePortPower(await run(session, 'show pon power onu-rx ' + port, slow)) : new Map<number, number>()
+  const tx = anyWorking ? parsePortPower(await run(session, 'show pon power olt-rx ' + port, slow)) : new Map<number, number>()
+  const macs = anyWorking ? parsePortMacs(await run(session, 'show mac gpon olt ' + port, slow)) : new Map<number, string[]>()
   const onus: OltOnu[] = []
   for (const [index, info] of base) {
     const phase = states.get(index) ?? 'unknown'
