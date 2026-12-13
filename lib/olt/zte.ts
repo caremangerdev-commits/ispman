@@ -62,10 +62,32 @@ async function login(session: TelnetSession, creds: OltLogin): Promise<void> {
   }
 }
 
+/**
+ * How long each command took in a session, for the log: which step makes a
+ * page slow on a big OLT. Commands only, never what they printed.
+ */
+const TIMINGS = new WeakMap<TelnetSession, { command: string; ms: number }[]>()
+
+function timed(session: TelnetSession): void {
+  TIMINGS.set(session, [])
+}
+
+function logTimings(session: TelnetSession, what: string, started: number): void {
+  const list = TIMINGS.get(session)
+  if (!list) return
+  const slow = [...list].sort((a, b) => b.ms - a.ms).slice(0, 6)
+  console.log(
+    '[olt-time] ' + what + ' total ' + (Date.now() - started) + 'ms; slowest: ' +
+      slow.map((t) => t.command.replace(/\s+/g, ' ').slice(0, 60) + ' ' + t.ms + 'ms').join(', ')
+  )
+}
+
 /** Runs one command and returns what it printed, without the echo or prompt. */
 async function run(session: TelnetSession, command: string, waitMs?: number): Promise<string> {
+  const t0 = Date.now()
   session.send(command)
   const raw = await session.until(PROMPT, 'running "' + command + '"', waitMs)
+  TIMINGS.get(session)?.push({ command, ms: Date.now() - t0 })
   const lines = raw.replace(/\r/g, '').split('\n')
   // First line is the echoed command, last is the prompt.
   return lines.slice(1, -1).join('\n')
@@ -1241,10 +1263,13 @@ export const zte: OltDriver = {
   },
 
   async listOnus(target, creds): Promise<OltOnuLists> {
+    const started = Date.now()
     const session = new TelnetSession(target)
+    timed(session)
     await session.open()
     try {
       await login(session, creds)
+      TIMINGS.get(session)?.push({ command: '(connect and log in)', ms: Date.now() - started })
       await run(session, 'terminal length 0')
       const cards = parseCards(await run(session, 'show card'))
       const pending = parsePending(await run(session, 'show gpon onu uncfg'))
@@ -1252,19 +1277,24 @@ export const zte: OltDriver = {
       for (const port of livePonPorts(cards)) onus.push(...(await readOnusOnPort(session, port)))
       return { pending, onus }
     } finally {
+      logTimings(session, 'ONU list on ' + target.host + ':' + target.port, started)
       session.close()
     }
   },
 
   async onuDetail(target, creds, id): Promise<OltOnuDetail> {
     if (!ONU_ID.test(id)) throw new CliError('That is not an ONU on this OLT.')
+    const started = Date.now()
     const session = new TelnetSession(target)
+    timed(session)
     await session.open()
     try {
       await login(session, creds)
+      TIMINGS.get(session)?.push({ command: '(connect and log in)', ms: Date.now() - started })
       await run(session, 'terminal length 0')
       return await readOnuDetail(session, id)
     } finally {
+      logTimings(session, 'ONU ' + id + ' on ' + target.host + ':' + target.port, started)
       session.close()
     }
   },
