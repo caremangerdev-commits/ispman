@@ -6,8 +6,9 @@ import { useFormStatus } from 'react-dom'
 import { OnuSearch } from '@/components/network/OnuSearch'
 
 import { Modal } from '@/components/settings/Modal'
-import { addOlt, checkOlt, removeOlt, type OltActionResult } from '@/app/actions/olts'
+import { addOlt, checkOlt, findOlts, removeOlt, type OltActionResult, type OltSearchResult } from '@/app/actions/olts'
 import type { Olt } from '@/lib/data/olts'
+import type { FoundOlt } from '@/lib/olt/discover'
 
 /**
  * A company's OLTs: add one, see whether ISPMan can reach it, and what cards
@@ -61,15 +62,27 @@ function Result({ state }: { state: OltActionResult | null }) {
   )
 }
 
+const BRAND_NAME: Record<string, string> = { zte: 'ZTE', huawei: 'Huawei', vsol: 'V-SOL', cdata: 'C-Data', gcom: 'GCOM' }
+
+/** "ZTE C320", or "C-Data OLT" when the model was not printed. */
+function foundTitle(f: FoundOlt): string {
+  const brand = BRAND_NAME[f.brand ?? ''] ?? 'OLT'
+  return f.model ? brand + ' ' + f.model : brand + ' OLT'
+}
+
 /** In service, or standing by as the spare: both are a card doing its job. */
 const cardFine = (status: string) => status === 'INSERVICE' || status === 'STANDBY'
 
 function AddForm({
-  routers, brands, onDone,
+  routers, brands, onDone, onFind, picked,
 }: {
   routers: OltRouterOption[]
   brands: { brand: string; label: string }[]
   onDone: () => void
+  /** Opens the search for OLTs behind the routers. */
+  onFind?: () => void
+  /** An OLT chosen from the search: only its login is asked for. */
+  picked?: FoundOlt | null
 }) {
   // The popup closes itself once the OLT is added and connected. A failure
   // keeps it open with the reason, so nothing has to be typed again.
@@ -99,8 +112,55 @@ function AddForm({
     )
   }
 
+  if (picked) {
+    const brandLabel = brands.find((b) => b.brand === picked.brand)?.label ?? 'OLT'
+    return (
+      <form action={action} className="space-y-4">
+        <input type="hidden" name="brand" value={picked.brand ?? ''} />
+        <input type="hidden" name="tunnel_id" value={picked.routerId} />
+        <input type="hidden" name="mgmt_ip" value={picked.ip} />
+        <div className="rounded-lg border border-gray-800 bg-gray-950 px-3 py-2 text-sm">
+          <p className="font-medium text-gray-100">{foundTitle(picked)}</p>
+          <p className="text-[11px] text-gray-500">{brandLabel}</p>
+          <p className="text-xs text-gray-400">{picked.ip} · behind {picked.routerName}</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className={label} htmlFor="olt-name">Name</label>
+            <input
+              id="olt-name" name="name" className={input} required maxLength={60}
+              defaultValue={(picked.model ?? 'OLT') + ' ' + picked.routerName}
+            />
+          </div>
+          <div>
+            <label className={label} htmlFor="olt-user">OLT username</label>
+            <input id="olt-user" name="cli_user" className={input} autoComplete="off" required autoFocus />
+          </div>
+          <div>
+            <label className={label} htmlFor="olt-pass">OLT password</label>
+            <input id="olt-pass" name="cli_password" type="password" className={input} autoComplete="new-password" required />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={label} htmlFor="olt-enable">Enable password (only if the OLT asks for one)</label>
+            <input id="olt-enable" name="enable_password" type="password" className={input} autoComplete="new-password" />
+          </div>
+        </div>
+        <Submit pending="Connecting…">Add OLT</Submit>
+        <Result state={state} />
+      </form>
+    )
+  }
+
   return (
     <form action={action} className="space-y-4">
+      {onFind ? (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-800 bg-gray-950 px-3 py-2">
+          <p className="text-xs text-gray-400">Not sure of the address? ISPMan can look behind your routers.</p>
+          <button type="button" onClick={onFind} className={smallButton}>
+            Find OLTs
+          </button>
+        </div>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className={label} htmlFor="olt-name">Name</label>
@@ -149,6 +209,105 @@ function AddForm({
       <Submit pending="Connecting…">Add OLT</Submit>
       <Result state={state} />
     </form>
+  )
+}
+
+/** The search for OLTs behind the company's routers, and what it found. */
+function FindOlts({ onPick }: { onPick: (olt: FoundOlt) => void }) {
+  const [result, setResult] = useState<OltSearchResult | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const search = async () => {
+    setBusy(true)
+    setResult(null)
+    try {
+      setResult(await findOlts())
+    } catch {
+      setResult({ ok: false, error: 'The search did not finish. Try again.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!result && !busy) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-gray-300">
+          ISPMan will look behind each of your routers for OLTs that are not added yet. It takes up to a minute.
+        </p>
+        <button
+          type="button"
+          onClick={search}
+          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500"
+        >
+          Start search
+        </button>
+      </div>
+    )
+  }
+  if (busy) return <p className="text-sm text-gray-400">Searching behind your routers…</p>
+  if (!result) return null
+  if (!result.ok) return <p className="text-sm text-red-400">{result.error}</p>
+
+  const recognised = result.found.filter((f) => f.brand)
+  const other = result.found.filter((f) => !f.brand)
+
+  return (
+    <div className="space-y-4">
+      {recognised.length === 0 ? (
+        <p className="text-sm text-gray-400">
+          No OLTs found behind {result.routersAsked === 1 ? 'your router' : 'your ' + result.routersAsked + ' routers'}.
+          If you know its address, close this and enter it on the form.
+        </p>
+      ) : (
+        <ul className="divide-y divide-gray-800 overflow-hidden rounded-lg border border-gray-800">
+          {recognised.map((f) => (
+            <li key={f.routerId + f.ip} className="flex items-center justify-between gap-3 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-gray-100">
+                  {foundTitle(f)}
+                </p>
+                <p className="truncate text-xs text-gray-400">
+                  {f.ip} · behind {f.routerName}{f.heardOn ? ' (' + f.heardOn + ')' : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onPick(f)}
+                className="shrink-0 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
+              >
+                Add
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {other.length ? (
+        <details className="text-xs text-gray-400">
+          <summary className="cursor-pointer">
+            {other.length} other device{other.length === 1 ? '' : 's'} with a login prompt (brand not recognised)
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {other.map((f) => (
+              <li key={f.routerId + f.ip}>
+                {f.ip} · behind {f.routerName}{f.greeting ? ' · “' + f.greeting + '”' : ''}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+
+      {result.failed.length ? (
+        <p className="text-xs text-amber-400">
+          Could not search behind {result.failed.map((f) => f.router).join(', ')}.
+        </p>
+      ) : null}
+
+      <button type="button" onClick={search} className={smallButton}>
+        Search again
+      </button>
+    </div>
   )
 }
 
@@ -241,6 +400,8 @@ export function OltManager({
 }) {
   const nameOf = (id: number) => routers.find((r) => r.id === id)?.name ?? 'a removed router'
   const [adding, setAdding] = useState(false)
+  const [finding, setFinding] = useState(false)
+  const [picked, setPicked] = useState<FoundOlt | null>(null)
 
   return (
     <div className="max-w-6xl space-y-6">
@@ -289,9 +450,34 @@ export function OltManager({
         )}
       </div>
 
-      {adding ? (
+      {adding && !finding && !picked ? (
         <Modal title="Add an OLT" onClose={() => setAdding(false)}>
-          <AddForm routers={routers} brands={brands} onDone={() => setAdding(false)} />
+          <AddForm routers={routers} brands={brands} onDone={() => setAdding(false)} onFind={() => setFinding(true)} />
+        </Modal>
+      ) : null}
+
+      {finding ? (
+        <Modal title="Find OLTs" wide onClose={() => setFinding(false)}>
+          <FindOlts
+            onPick={(f) => {
+              setPicked(f)
+              setFinding(false)
+            }}
+          />
+        </Modal>
+      ) : null}
+
+      {picked ? (
+        <Modal title="Add this OLT" onClose={() => setPicked(null)}>
+          <AddForm
+            routers={routers}
+            brands={brands}
+            picked={picked}
+            onDone={() => {
+              setPicked(null)
+              setAdding(false)
+            }}
+          />
         </Modal>
       ) : null}
     </div>

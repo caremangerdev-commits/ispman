@@ -5,11 +5,13 @@ import { revalidatePath } from 'next/cache'
 import { logEvent } from '@/lib/audit'
 import { secretStorageReady } from '@/lib/crypto'
 import {
-  createOlt, deleteOlt, oltWithLogin, recordOltCheck, setAutoAuthorise, setOltForward, setServiceVlan,
+  createOlt, deleteOlt, listOlts, oltWithLogin, recordOltCheck, setAutoAuthorise, setOltForward, setServiceVlan,
 } from '@/lib/data/olts'
 import { linkOnuToCustomer, linkOnusToCustomers, type OnuCustomer } from '@/lib/data/customer-devices'
 import { routerLoginFor } from '@/lib/data/router-logins'
 import { addOltForward, oltForwardPort, removeOltForward } from '@/lib/olt/forward'
+import { findOltsBehind, type FoundOlt } from '@/lib/olt/discover'
+import { routersWithLogin } from '@/lib/data/router-usage'
 import {
   cleanOnuAuto, getSettingsUnlocked, setOnuAuto, setOnuDefaults, setSettingsUnlocked, setSignalLevels, type OnuAuto,
 } from '@/lib/data/olt-defaults'
@@ -1585,4 +1587,53 @@ export async function applyOltPlanSpeeds(oltId: number, customerIds: number[]): 
   }
   revalidatePath(PATH + '/' + r.olt.id)
   return { ok: true, results }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Finding OLTs behind the company's routers                                  */
+/* -------------------------------------------------------------------------- */
+
+export type OltSearchResult =
+  | { ok: true; found: FoundOlt[]; routersAsked: number; failed: { router: string; error: string }[] }
+  | { ok: false; error: string }
+
+/**
+ * Looks behind every router ISPMan can log in to for OLTs not yet added.
+ * Nothing is saved: picking one opens the add form with its details filled in.
+ */
+export async function findOlts(): Promise<OltSearchResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to add an OLT.' }
+  const companyId = session.company.id
+
+  const [ids, olts] = await Promise.all([routersWithLogin(companyId), listOlts(companyId)])
+  if (ids.size === 0) {
+    return {
+      ok: false,
+      error: 'None of your routers has given ISPMan its login yet. Run the setup command on them first (Settings → Router Tunnels).',
+    }
+  }
+
+  const found: FoundOlt[] = []
+  const failed: { router: string; error: string }[] = []
+  await Promise.all(
+    [...ids].map(async (id) => {
+      const router = await routerLoginFor(companyId, id).catch(() => null)
+      if (!router) return
+      const known = new Set((olts ?? []).filter((o) => o.tunnelId === id).map((o) => o.mgmtIp))
+      try {
+        found.push(...(await findOltsBehind(companyId, router, known)))
+      } catch (err) {
+        failed.push({ router: router.name, error: err instanceof Error ? err.message : String(err) })
+      }
+    })
+  )
+  found.sort((a, b) => Number(b.brand !== null) - Number(a.brand !== null) || a.routerName.localeCompare(b.routerName))
+
+  await logEvent({
+    type: 'olt_search',
+    tag: '[olt]',
+    details: 'OLT search: ' + found.length + ' found behind ' + ids.size + ' router(s) | by=' + session.profile.email,
+  })
+  return { ok: true, found, routersAsked: ids.size, failed }
 }
