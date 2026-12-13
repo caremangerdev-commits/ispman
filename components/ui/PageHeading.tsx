@@ -1,5 +1,6 @@
 'use client'
 
+import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 
 /**
@@ -22,6 +23,7 @@ export function PageHeading({
   timezone: string
 }) {
   const [now, setNow] = useState<Date | null>(null)
+  const pathname = usePathname()
 
   useEffect(() => {
     const tick = () => setNow(new Date())
@@ -46,6 +48,9 @@ export function PageHeading({
     ) % 24
     return hour < 12 ? 'Good Morning' : hour < 18 ? 'Good Afternoon' : 'Good Evening'
   })()
+
+  // The Network page has its own heading, "Network Overview".
+  if (pathname === '/dashboard/network') return null
 
   return (
     // THREE LINES ON A DESK, ONE ON A PHONE.
