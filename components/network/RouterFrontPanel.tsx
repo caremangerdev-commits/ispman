@@ -1,6 +1,8 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+
+import { pictureFor, type RouterPicture } from '@/lib/network/router-pictures'
 
 import type { RouterPort } from '@/lib/routeros/api'
 
@@ -206,7 +208,8 @@ function Fixed({ kind }: { kind: 'usb' | 'lcd' | 'console' }): ReactNode {
   )
 }
 
-export function RouterFrontPanel({
+/** Drawn from the router's own ports, for a model with no picture. */
+function DrawnPanel({
   board, ports, uplinks,
 }: {
   board: string | null
@@ -288,4 +291,131 @@ export function RouterFrontPanel({
       </p>
     </div>
   )
+}
+
+/**
+ * The picture's own ids (its gradients) made unique to this copy, so two
+ * routers on one page do not borrow each other's colours; its fixed size taken
+ * off so it fills the card's width; and two looks added: the internet port and
+ * the port that was tapped.
+ */
+function preparePicture(svg: string, prefix: string): string {
+  let out = svg
+  const ids = [...new Set([...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]).filter((id) => !id.startsWith('port-')))]
+  for (const id of ids) {
+    out = out.split('id="' + id + '"').join('id="' + prefix + id + '"').split('url(#' + id + ')').join('url(#' + prefix + id + ')')
+  }
+  out = out.replace(/<svg([^>]*?)\swidth="[^"]*"/, '<svg$1').replace(/<svg([^>]*?)\sheight="[^"]*"/, '<svg$1')
+  return out.replace(
+    '</style>',
+    '.network-port[data-uplink="1"] .port-outline{stroke:#60a5fa;stroke-width:3}' +
+      '.network-port[data-picked="1"] .port-outline{stroke:#38a8ff;stroke-width:4}</style>'
+  )
+}
+
+function PicturePanel({
+  picture, ports, uplinks, onMissing,
+}: {
+  picture: RouterPicture
+  ports: RouterPort[]
+  uplinks: string[]
+  onMissing: () => void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const prefix = 'rp' + useId().replace(/[^a-zA-Z0-9]/g, '') + '-'
+  const [svg, setSvg] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    fetch('/routers/' + picture.id + '.svg')
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((text) => {
+        if (live) setSvg(preparePicture(text, prefix))
+      })
+      .catch(() => {
+        if (live) onMissing()
+      })
+    return () => {
+      live = false
+    }
+  }, [picture.id, prefix, onMissing])
+
+  const byDefault = new Map(ports.map((p) => [p.defaultName, p]))
+  const isUplink = (p: RouterPort | undefined) => Boolean(p && (uplinks.includes(p.name) || uplinks.includes(p.defaultName)))
+
+  // Light each port from what the router said, after the picture is in.
+  useEffect(() => {
+    const root = box.current
+    if (!root || !svg) return
+    for (const node of root.querySelectorAll<SVGGElement>('[data-interface]')) {
+      const name = node.dataset.interface ?? ''
+      const port = byDefault.get(name)
+      const s = stateOf(port)
+      node.dataset.state = s === 'up' ? 'up' : s === 'down' ? 'down' : s === 'off' ? 'disabled' : 'unknown'
+      node.dataset.uplink = isUplink(port) ? '1' : '0'
+      node.dataset.picked = picked === name ? '1' : '0'
+      node.setAttribute('tabindex', '0')
+      node.setAttribute('role', 'button')
+      node.setAttribute('aria-label', describe(port, { port: name }, isUplink(port)))
+    }
+  })
+
+  const pick = (target: EventTarget | null) => {
+    const node = (target as Element | null)?.closest?.('[data-interface]') as SVGGElement | null
+    const name = node?.dataset.interface
+    if (name) setPicked(picked === name ? null : name)
+  }
+
+  const drawn = new Set(picture.ports)
+  const extra = ports.filter((p) => !drawn.has(p.defaultName) && !/^(bridge|vlan|wg|lo)/i.test(p.defaultName))
+  const up = ports.filter((p) => p.running && !p.disabled).length
+  const pickedPort = picked ? byDefault.get(picked) : undefined
+  const internet = ports.filter((p) => isUplink(p)).map((p) => p.defaultName + (p.name !== p.defaultName ? ' "' + p.name + '"' : ''))
+
+  return (
+    <div>
+      <div
+        ref={box}
+        className="w-full [&>svg]:block [&>svg]:h-auto [&>svg]:w-full"
+        style={{ minHeight: svg ? undefined : 60 }}
+        onClick={(e) => pick(e.target)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            pick(e.target)
+          }
+        }}
+        dangerouslySetInnerHTML={svg ? { __html: svg } : undefined}
+      />
+      <p className="mt-1 text-[11px] text-gray-400">
+        {picked
+          ? describe(pickedPort, { port: picked }, isUplink(pickedPort))
+          : up + ' of ' + ports.length + ' ports connected. Tap a port for its name and state.' +
+            (internet.length ? ' Internet comes in on ' + internet.join(', ') + ' (blue outline).' : '')}
+        {extra.length ? ' Not on the picture: ' + extra.map((p) => p.defaultName + (p.running ? ' (up)' : '')).join(', ') + '.' : ''}
+      </p>
+    </div>
+  )
+}
+
+/**
+ * The router's front panel: its picture when ISPMan has one for the model,
+ * otherwise drawn from the ports it reports.
+ */
+export function RouterFrontPanel({
+  board, ports, uplinks,
+}: {
+  board: string | null
+  ports: RouterPort[]
+  uplinks: string[]
+}) {
+  const picture = pictureFor(board)
+  const [missing, setMissing] = useState(false)
+  const onMissing = useCallback(() => setMissing(true), [])
+  if (!ports.length) return null
+  if (picture && !missing) {
+    return <PicturePanel picture={picture} ports={ports} uplinks={uplinks} onMissing={onMissing} />
+  }
+  return <DrawnPanel board={board} ports={ports} uplinks={uplinks} />
 }
