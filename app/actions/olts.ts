@@ -6,6 +6,7 @@ import { logEvent } from '@/lib/audit'
 import { secretStorageReady } from '@/lib/crypto'
 import {
   createOlt, deleteOlt, listOlts, oltWithLogin, recordOltCheck, setAutoAuthorise, setOltForward, setServiceVlan,
+  updateOltLogin,
 } from '@/lib/data/olts'
 import { linkOnuToCustomer, linkOnusToCustomers, type OnuCustomer } from '@/lib/data/customer-devices'
 import { routerLoginFor } from '@/lib/data/router-logins'
@@ -176,7 +177,11 @@ export async function addOlt(_prev: OltActionResult | null, fd: FormData): Promi
   if (result.ok) return result
   return {
     ok: false,
-    error: 'Saved, but not connected yet. ' + result.error + ' Fix that, then press Check again.',
+    error:
+      'Saved, but not connected yet. ' + result.error +
+      (/refused that username/i.test(result.error)
+        ? ' Press Change login on the OLT to enter the right one.'
+        : ' Fix that, then press Refresh on the OLT.'),
   }
 }
 
@@ -187,6 +192,33 @@ export async function checkOlt(_prev: OltActionResult | null, fd: FormData): Pro
   revalidatePath(PATH)
   revalidatePath(PATH + '/' + Number(str(fd, 'id')))
   return result
+}
+
+export async function changeOltLogin(_prev: OltActionResult | null, fd: FormData): Promise<OltActionResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  if (!secretStorageReady()) return { ok: false, error: 'This server is not set up to store device logins yet.' }
+  const id = Number(str(fd, 'id'))
+  const cliUser = str(fd, 'cli_user')
+  // Not trimmed: a password may begin or end with a space.
+  const cliPassword = typeof fd.get('cli_password') === 'string' ? (fd.get('cli_password') as string) : ''
+  const enablePassword = typeof fd.get('enable_password') === 'string' ? (fd.get('enable_password') as string) : ''
+  if (!cliUser) return { ok: false, error: 'Enter the OLT login username.' }
+  if (!cliPassword) return { ok: false, error: 'Enter the OLT login password.' }
+
+  const saved = await updateOltLogin(session.company.id, id, { cliUser, cliPassword, enablePassword: enablePassword || null })
+  if (!saved.ok) return saved
+  await logEvent({
+    type: 'olt_login_changed',
+    tag: '[olt]',
+    details: 'OLT #' + id + ' login changed | by=' + session.profile.email,
+  })
+
+  const result = await connect(session.company.id, id)
+  revalidatePath(PATH)
+  revalidatePath(PATH + '/' + id)
+  if (result.ok) return { ok: true, message: 'Login saved. ' + result.message }
+  return { ok: false, error: 'Login saved, but not connected yet. ' + result.error }
 }
 
 export async function removeOlt(_prev: OltActionResult | null, fd: FormData): Promise<OltActionResult> {

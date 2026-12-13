@@ -195,6 +195,34 @@ export async function createOlt(
   return { ok: true, id: (data as { id: number }).id }
 }
 
+/**
+ * Replaces an OLT's login. A blank enable password keeps the one saved; the
+ * username and password are always replaced, since a wrong one is the reason
+ * this is called.
+ */
+export async function updateOltLogin(
+  companyId: number,
+  id: number,
+  input: { cliUser: string; cliPassword: string; enablePassword: string | null }
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const patch: Record<string, string> = { cli_user: input.cliUser }
+  try {
+    patch.cli_secret = encryptSecret(input.cliPassword)
+    if (input.enablePassword) patch.enable_secret = encryptSecret(input.enablePassword)
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not encrypt the login.' }
+  }
+  const { data, error } = await tenantClient()
+    .from('olts')
+    .update(patch)
+    .eq('company_id', companyId)
+    .eq('id', id)
+    .select('id')
+  if (error) return { ok: false, error: 'Could not save the login: ' + error.message }
+  if (!data || data.length === 0) return { ok: false, error: 'That OLT was not found.' }
+  return { ok: true }
+}
+
 export async function setOltForward(
   companyId: number,
   id: number,

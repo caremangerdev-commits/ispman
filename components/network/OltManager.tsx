@@ -6,7 +6,7 @@ import { useFormStatus } from 'react-dom'
 import { OnuSearch } from '@/components/network/OnuSearch'
 
 import { Modal } from '@/components/settings/Modal'
-import { addOlt, checkOlt, findOlts, removeOlt, type OltActionResult, type OltSearchResult } from '@/app/actions/olts'
+import { addOlt, changeOltLogin, checkOlt, findOlts, removeOlt, type OltActionResult, type OltSearchResult } from '@/app/actions/olts'
 import type { Olt } from '@/lib/data/olts'
 import type { FoundOlt } from '@/lib/olt/discover'
 
@@ -311,10 +311,42 @@ function FindOlts({ onPick }: { onPick: (olt: FoundOlt) => void }) {
   )
 }
 
+/** Replaces a saved OLT's username and password, then tries them straight away. */
+function ChangeLogin({ olt, onDone }: { olt: Olt; onDone: () => void }) {
+  const [state, action] = useActionState(async (prev: OltActionResult | null, fd: FormData) => {
+    const res = await changeOltLogin(prev, fd)
+    if (res.ok) onDone()
+    return res
+  }, null)
+  return (
+    <form action={action} className="space-y-4">
+      <input type="hidden" name="id" value={olt.id} />
+      <p className="text-xs text-gray-400">{olt.name} · {olt.mgmtIp}</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className={label} htmlFor={'cl-user-' + olt.id}>OLT username</label>
+          <input id={'cl-user-' + olt.id} name="cli_user" className={input} defaultValue={olt.cliUser} autoComplete="off" required />
+        </div>
+        <div>
+          <label className={label} htmlFor={'cl-pass-' + olt.id}>OLT password</label>
+          <input id={'cl-pass-' + olt.id} name="cli_password" type="password" className={input} autoComplete="new-password" required autoFocus />
+        </div>
+        <div className="sm:col-span-2">
+          <label className={label} htmlFor={'cl-enable-' + olt.id}>Enable password (leave blank to keep the saved one)</label>
+          <input id={'cl-enable-' + olt.id} name="enable_password" type="password" className={input} autoComplete="new-password" />
+        </div>
+      </div>
+      <Submit pending="Connecting…">Save and connect</Submit>
+      <Result state={state} />
+    </form>
+  )
+}
+
 function OltRow({ olt, routerName, canManage }: { olt: Olt; routerName: string; canManage: boolean }) {
   const [checked, check] = useActionState(checkOlt, null)
   const [removed, remove] = useActionState(removeOlt, null)
   const [confirming, setConfirming] = useState(false)
+  const [changing, setChanging] = useState(false)
 
   const dot = olt.ok === true ? 'bg-green-400' : olt.ok === false ? 'bg-red-500' : 'bg-gray-500'
   const status = olt.ok === true ? 'Connected' : olt.ok === false ? 'Not connected' : 'Not checked yet'
@@ -357,6 +389,9 @@ function OltRow({ olt, routerName, canManage }: { olt: Olt; routerName: string; 
                   <input type="hidden" name="id" value={olt.id} />
                   <Submit small pending="Reading…">Refresh</Submit>
                 </form>
+                <button type="button" onClick={() => setChanging(true)} className={smallButton}>
+                  Change login
+                </button>
                 {confirming ? (
                   <form action={remove} className="flex items-center gap-1.5">
                     <input type="hidden" name="id" value={olt.id} />
@@ -383,6 +418,15 @@ function OltRow({ olt, routerName, canManage }: { olt: Olt; routerName: string; 
             ) : null}
             <Result state={checked} />
             <Result state={removed} />
+          </td>
+        </tr>
+      ) : null}
+      {changing ? (
+        <tr>
+          <td colSpan={8} className="p-0">
+            <Modal title="Change OLT login" onClose={() => setChanging(false)}>
+              <ChangeLogin olt={olt} onDone={() => setChanging(false)} />
+            </Modal>
           </td>
         </tr>
       ) : null}
