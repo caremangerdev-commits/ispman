@@ -287,8 +287,15 @@ export type OltDriver = {
   brand: string
   label: string
   inspect(target: CliTarget, creds: OltLogin): Promise<OltInfo>
-  /** Read live: who is waiting, and who is already registered. */
-  listOnus(target: CliTarget, creds: OltLogin): Promise<OltOnuLists>
+  /**
+   * Read live: who is waiting, and who is already registered.
+   *
+   * `quick` leaves out the readings that ask every ONU in turn (light levels,
+   * the MACs behind each ONU), which on a big OLT take minutes. The page asks
+   * for a quick list and takes the light levels from the background check's
+   * last reading. A brand that is fast anyway ignores it.
+   */
+  listOnus(target: CliTarget, creds: OltLogin, opts?: { quick?: boolean }): Promise<OltOnuLists>
   onuDetail(target: CliTarget, creds: OltLogin, id: string): Promise<OltOnuDetail>
   onuAction(target: CliTarget, creds: OltLogin, id: string, action: OltOnuAction): Promise<void>
   /**

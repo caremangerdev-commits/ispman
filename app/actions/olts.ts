@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { logEvent } from '@/lib/audit'
 import { secretStorageReady } from '@/lib/crypto'
 import {
-  createOlt, deleteOlt, listOlts, oltWithLogin, recordOltCheck, setAutoAuthorise, setOltForward, setServiceVlan,
+  createOlt, deleteOlt, listOlts, oltWithLogin, savedOnuReading, recordOltCheck, setAutoAuthorise, setOltForward, setServiceVlan,
   updateOltLogin,
 } from '@/lib/data/olts'
 import { linkOnuToCustomer, linkOnusToCustomers, type OnuCustomer } from '@/lib/data/customer-devices'
@@ -333,7 +333,20 @@ export async function loadOnus(oltId: number): Promise<OnuListResult> {
   const r = await reach(session.company.id, Number(oltId))
   if ('error' in r) return { ok: false, error: r.error ?? 'Could not reach the OLT.' }
   try {
-    const lists = await r.driver.listOnus(r.target, r.login)
+    // QUICK: who is there and in what state, without asking every ONU for its
+    // light level, which takes minutes on a big OLT. The light levels shown
+    // are the background check's, read every few minutes.
+    const lists = await r.driver.listOnus(r.target, r.login, { quick: true })
+    const saved = await savedOnuReading(session.company.id, r.olt.id).catch(() => null)
+    if (saved) {
+      const light = new Map(saved.onus.map((o) => [(o.sn ?? '').toUpperCase(), o]))
+      for (const onu of lists.onus) {
+        const before = light.get((onu.sn ?? '').toUpperCase())
+        if (!before) continue
+        if (onu.rx == null && onu.online) onu.rx = before.rx ?? null
+        if (onu.tx == null && onu.online) onu.tx = before.tx ?? null
+      }
+    }
     // Worked out on every reading: the OLT has just said which customer router
     // sits behind each ONU. A failure here must not hide the list itself.
     let customers: Record<string, OnuCustomer> = {}
@@ -425,7 +438,7 @@ export async function authoriseOnus(input: {
     let waiting = 0
     if (input.items === 'all') {
       const skip = new Set((Array.isArray(input.skip) ? input.skip : []).map((s) => String(s).toUpperCase()))
-      const lists = await r.driver.listOnus(r.target, r.login)
+      const lists = await r.driver.listOnus(r.target, r.login, { quick: true })
       const todo = lists.pending.filter((p) => !skip.has(p.sn.toUpperCase()))
       waiting = todo.length
       items = todo.slice(0, BATCH).map((p) => ({ port: p.port, sn: p.sn }))

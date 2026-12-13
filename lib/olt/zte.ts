@@ -408,7 +408,7 @@ function parsePortMacs(text: string): Map<number, string[]> {
   return out
 }
 
-async function readOnusOnPort(session: TelnetSession, port: string): Promise<OltOnu[]> {
+async function readOnusOnPort(session: TelnetSession, port: string, quick = false): Promise<OltOnu[]> {
   const base = parseBaseInfo(await run(session, 'show gpon onu baseinfo ' + port))
   if (base.size === 0) return []
   const stateText = await run(session, 'show gpon onu state ' + port)
@@ -416,7 +416,7 @@ async function readOnusOnPort(session: TelnetSession, port: string): Promise<Olt
   const disabled = parseDisabled(stateText)
   // Three more questions, asked only of a port with someone working on it: an
   // offline ONU sends no light and has no router behind it to be seen.
-  const anyWorking = [...states.values()].some((s) => s.toLowerCase() === 'working')
+  const anyWorking = !quick && [...states.values()].some((s) => s.toLowerCase() === 'working')
   // THE LIGHT READINGS ASK EVERY ONU ON THE PORT IN TURN, so a full port
   // (a hundred or more ONUs) takes far longer than the usual wait. The wait
   // grows with the number of ONUs: about a second each, up to three minutes.
@@ -1262,7 +1262,7 @@ export const zte: OltDriver = {
     }
   },
 
-  async listOnus(target, creds): Promise<OltOnuLists> {
+  async listOnus(target, creds, opts): Promise<OltOnuLists> {
     const started = Date.now()
     const session = new TelnetSession(target)
     timed(session)
@@ -1274,10 +1274,10 @@ export const zte: OltDriver = {
       const cards = parseCards(await run(session, 'show card'))
       const pending = parsePending(await run(session, 'show gpon onu uncfg'))
       const onus: OltOnu[] = []
-      for (const port of livePonPorts(cards)) onus.push(...(await readOnusOnPort(session, port)))
+      for (const port of livePonPorts(cards)) onus.push(...(await readOnusOnPort(session, port, opts?.quick === true)))
       return { pending, onus }
     } finally {
-      logTimings(session, 'ONU list on ' + target.host + ':' + target.port, started)
+      logTimings(session, (opts?.quick ? 'Quick ONU list' : 'ONU list') + ' on ' + target.host + ':' + target.port, started)
       session.close()
     }
   },
