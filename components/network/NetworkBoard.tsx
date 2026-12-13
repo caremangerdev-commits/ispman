@@ -44,7 +44,7 @@ function Tile({ icon, name, value, sub, tone }: {
         <p className="text-[12px] font-medium text-[#64748B]">{name}</p>
         <span className="rounded-md bg-[#F1F5F9] p-1.5 text-[#475569]" aria-hidden="true">{icon}</span>
       </div>
-      <p className={'mt-1 text-2xl font-semibold tabular-nums ' + (tone ?? 'text-[#0F172A]')}>{value}</p>
+      <p className={'mt-1 whitespace-nowrap text-xl font-semibold tabular-nums xl:text-2xl ' + (tone ?? 'text-[#0F172A]')}>{value}</p>
       {sub ? <p className="text-[11px] text-[#64748B]">{sub}</p> : null}
     </div>
   )
@@ -94,7 +94,7 @@ export function NetworkBoard({
       aria-pressed={filter === f}
       className={
         'rounded-lg px-3 py-1.5 text-[13px] font-medium transition ' +
-        (filter === f ? 'bg-[#0F172A] text-white' : 'bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]')
+        (filter === f ? 'bg-[#0F172A] text-[#ffffff]' : 'bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]')
       }
     >
       {text}
@@ -193,7 +193,7 @@ export function NetworkBoard({
             <p className="text-sm text-[#0F172A]">No routers on the tunnel yet.</p>
             <Link
               href="/dashboard/settings/tunnels"
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1D4ED8]"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-[#ffffff] hover:bg-[#1D4ED8]"
             >
               <Plus className="h-4 w-4" /> Add router
             </Link>

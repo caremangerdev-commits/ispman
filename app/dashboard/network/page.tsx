@@ -52,7 +52,7 @@ export default async function NetworkPage() {
         </div>
         <Link
           href="/dashboard/settings/tunnels"
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1D4ED8]"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-[#ffffff] hover:bg-[#1D4ED8]"
         >
           <Plus className="h-4 w-4" aria-hidden="true" /> Add router
         </Link>
