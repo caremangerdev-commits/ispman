@@ -116,7 +116,10 @@ export function ShellMain({
   // The network pages are white: they show photos of equipment, which read
   // far better on white than on the dark shell. See .theme-light in
   // app/globals.css.
-  const light = (usePathname() ?? '').startsWith('/dashboard/network')
+  // The customer record joined them (owner, 14 Dec 2026): it shows the
+  // customer's equipment the same way.
+  const path = usePathname() ?? ''
+  const light = path.startsWith('/dashboard/network') || /^\/dashboard\/customers\/\d+/.test(path)
 
   return (
     <main

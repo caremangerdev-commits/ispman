@@ -13,6 +13,8 @@ import { CustomerDetail } from '@/components/customers/CustomerDetail'
 import { ChangeHistory } from '@/components/customers/ChangeHistory'
 import { SendBillButton } from '@/components/customers/SendBillButton'
 import { NetworkHistory } from '@/components/customers/NetworkHistory'
+import { CustomerEquipment } from '@/components/customers/CustomerEquipment'
+import { TabLink, TabPanel } from '@/components/customers/CustomerTabs'
 import { OneOffCharges } from '@/components/customers/OneOffCharges'
 import { listCustomerCharges } from '@/lib/data/charges'
 import { listPaymentCategories } from '@/lib/data/payment-categories'
@@ -220,6 +222,57 @@ export default async function CustomerDetailPage({
         olts={(olts ?? []).map((o) => ({ id: o.id, name: o.name }))}
       />
 
+      {/* ---------------- Overview: what staff check first ---------------- */}
+      <TabPanel tab="overview">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <CustomerEquipment devices={devices} compact />
+          {money ? (
+            <section className="rounded-xl border border-gray-800 bg-gray-900">
+              <header className="flex items-center justify-between gap-3 border-b border-gray-800 px-4 py-2.5">
+                <h2 className="text-sm font-semibold text-white">Recent payments</h2>
+                {payments.length ? <TabLink tab="billing">All {payments.length} payments</TabLink> : null}
+              </header>
+              {payments.length === 0 ? (
+                <p className="px-4 py-4 text-sm text-gray-500">No payments recorded yet.</p>
+              ) : (
+                <ul className="divide-y divide-gray-800">
+                  {payments.slice(0, 3).map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-sm text-gray-200">
+                          {formatInstant(p.payment_date, settings.timezone, { day: 'numeric', month: 'short', year: 'numeric' })}
+                        </p>
+                        <p className="truncate text-xs text-gray-500">
+                          {(p.payment_type ?? 'other') + (p.months_paid ? ' · ' + p.months_paid + ' mo' : '') + (p.agent ? ' · ' + p.agent : '')}
+                        </p>
+                      </div>
+                      <span className="font-semibold tabular-nums text-gray-100">{formatCurrency(p.amount, symbol)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : null}
+        </div>
+        <NetworkHistory entries={networkHistory.slice(0, 4)} />
+        <div className="-mt-2 text-right"><TabLink tab="activity">All activity</TabLink></div>
+      </TabPanel>
+
+      {/* ---------------- Network ---------------- */}
+      <TabPanel tab="network">
+        <CustomerEquipment
+          devices={devices}
+          oltNames={Object.fromEntries((olts ?? []).map((o) => [o.id, o.name]))}
+        />
+        {/* How much they have used. Null means migration 0053 is not applied,
+            and the block hides rather than showing a zero that would be
+            mistaken for a fact. */}
+        {usage ? <UsageBlock usage={usage} polling={!usage.empty || caps.routerLogins} /> : null}
+      </TabPanel>
+
+      {/* ---------------- Services: one-off charges beside the add-ons ---------------- */}
+      <TabPanel tab="services">
+
       {/* Money owed that is not service. Beside the record rather than inside
           its billing card, because it does not decide access and must not
           read as part of the service balance. */}
@@ -233,12 +286,10 @@ export default async function CustomerDetailPage({
           canManage={can(profile.role, 'manage_charges')}
         />
       ) : null}
+      </TabPanel>
 
-      {/* Above Network History: how much they have used, then when they were
-          connected. Null means migration 0053 is not applied, and the block
-          hides rather than showing a zero that would be mistaken for a fact. */}
-      {usage ? <UsageBlock usage={usage} polling={!usage.empty || caps.routerLogins} /> : null}
-
+      {/* ---------------- Activity: what was done to this record ---------------- */}
+      <TabPanel tab="activity">
       <NetworkHistory entries={networkHistory} />
 
       {/* Sits beside Network History because they answer the same kind of
@@ -247,6 +298,9 @@ export default async function CustomerDetailPage({
       {/* Without money, an edit to the rate or bill day is left out of the
           trail — it would be the figure the record does not show. */}
       <ChangeHistory entries={changeHistory} hideMoney={!money} />
+      </TabPanel>
+
+      <TabPanel tab="billing">
 
       {/* Payment history, with the bill and statement links. Not rendered at
           all without money: there is no empty card saying something is hidden.
@@ -415,7 +469,9 @@ export default async function CustomerDetailPage({
         )}
       </section>
       ) : null}
+      </TabPanel>
 
+      <TabPanel tab="support">
       {/* Support tickets */}
       <section className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
         <header className="flex items-center justify-between gap-3 border-b border-gray-800 px-5 py-3">
@@ -461,6 +517,7 @@ export default async function CustomerDetailPage({
           </ul>
         )}
       </section>
+      </TabPanel>
     </div>
   )
 }

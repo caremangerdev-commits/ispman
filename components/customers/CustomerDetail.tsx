@@ -19,6 +19,7 @@ import { CorrectExpiryModal } from '@/components/customers/CorrectExpiryModal'
 import { ExpiryRuleRow } from '@/components/customers/ExpiryRuleRow'
 import { ExtendAccessModal } from '@/components/customers/ExtendAccessModal'
 import { CustomerDevices } from '@/components/customers/CustomerDevices'
+import { CustomerTabBar, useCustomerTab } from '@/components/customers/CustomerTabs'
 import { DeleteCustomerButton } from '@/components/customers/DeleteCustomerButton'
 import { MacHolderLinks } from '@/components/customers/MacHolderLinks'
 import type { CustomerDevice } from '@/lib/data/customer-devices'
@@ -162,6 +163,18 @@ function TypeBadge({ type }: { type: CustomerType }) {
     >
       {CUSTOMER_TYPE_LABELS[type]}
     </span>
+  )
+}
+
+/** One of the four figures under the header, on every tab. */
+function Summary({ label, value, sub, tone, extra }: { label: string; value: string; sub?: string; tone?: string; extra?: string }) {
+  return (
+    <div className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-3">
+      <p className="text-xs font-medium text-gray-500">{label}</p>
+      <p className={'mt-1 truncate text-xl font-semibold tabular-nums ' + (tone ?? 'text-white')}>{value}</p>
+      {sub ? <p className="truncate text-xs text-gray-500">{sub}</p> : null}
+      {extra ? <p className="truncate text-xs text-green-400">{extra}</p> : null}
+    </div>
   )
 }
 
@@ -405,6 +418,14 @@ export function CustomerDetail({
   }
 
   const name = [c.first_name, c.last_name].filter(Boolean).join(' ') || 'Unnamed customer'
+  const initials =
+    ((c.first_name ?? '').trim().charAt(0) + (c.last_name ?? '').trim().charAt(0)).toUpperCase() || '#'
+  const tab = useCustomerTab()
+  // While editing, every card of the form is on show whatever the tab: an
+  // input the person cannot see is one they cannot check before saving.
+  const showOverview = editing || tab === 'overview'
+  const showNetwork = editing || tab === 'network'
+  const showServices = editing || tab === 'services'
 
   const cancel = () => {
     setAuthType(c.customerType ?? 'dhcp')
@@ -452,16 +473,39 @@ export function CustomerDetail({
     <form key={formKey} action={formAction} className="space-y-4">
       <input type="hidden" name="id" value={c.id} />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-xl font-semibold tracking-tight text-white">{name}</h1>
-          <StatusBadge status={status} size="md" />
-          {/* Exactly one connection-type badge, and only in view mode — while
-              editing, the type is changed from the Authentication card. */}
-          {!editing && c.customerType ? <TypeBadge type={c.customerType} /> : null}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            aria-hidden
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-blue-950 text-base font-semibold text-blue-300"
+          >
+            {initials}
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-semibold tracking-tight text-white sm:text-2xl">{name}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+              <StatusBadge status={status} size="md" />
+              {/* Exactly one connection-type badge, and only in view mode — while
+                  editing, the type is changed from the Authentication card. */}
+              {!editing && c.customerType ? <TypeBadge type={c.customerType} /> : null}
+              {c.customerCategory ? <span className="capitalize">{c.customerCategory}</span> : null}
+              {c.accountNumber ? <span>Account {c.accountNumber}</span> : <span>#{c.id}</span>}
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* The page's main job: straight into the payment flow with this
+              customer preloaded. First, and the only solid green button. */}
+          {can(role, 'record_payment') && !editing ? (
+            <Link
+              href={'/dashboard/payments/new?customer=' + c.id}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-green-500"
+            >
+              <Wallet className="h-4 w-4" aria-hidden />
+              Record payment
+            </Link>
+          ) : null}
           {editing ? (
             <>
               <SaveButton />
@@ -604,7 +648,61 @@ export function CustomerDetail({
         </div>
       ) : null}
 
-      <div className={'grid gap-4 ' + (maySeeTech ? 'lg:grid-cols-3' : 'lg:grid-cols-2')}>
+      {/* ---------------- The four figures, on every tab ---------------- */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {money ? (
+          <Summary
+            label="Balance"
+            value={fmtMoney(owed)}
+            tone={owed > 0 ? 'text-amber-300' : owed < 0 ? 'text-green-400' : undefined}
+            sub={owed > 0 ? 'Outstanding' : owed < 0 ? 'In credit' : 'Nothing owed'}
+            extra={credit > 0 ? fmtMoney(credit) + ' prepaid' : undefined}
+          />
+        ) : null}
+        <Summary
+          label={money ? 'Monthly rate' : 'Plan'}
+          value={money ? fmtMoney(Number(money.monthly_rate ?? 0)) : c.servicePlan?.name ?? 'No plan'}
+          sub={
+            c.servicePlan
+              ? c.servicePlan.speed_down_mbps + ' / ' + c.servicePlan.speed_up_mbps + ' Mbps' + (money ? ' · ' + c.servicePlan.name : '')
+              : 'No plan set'
+          }
+        />
+        <Summary
+          label="Expiry"
+          value={radius.expiryDate ? formatDateOnly(radius.expiryDate) : '—'}
+          tone={networkDaysLeft !== null && networkDaysLeft < 0 ? 'text-red-400' : networkDaysLeft !== null && networkDaysLeft <= 3 ? 'text-amber-300' : undefined}
+          sub={
+            networkDaysLeft === null
+              ? radius.available ? 'No expiry on record' : 'Not available'
+              : networkDaysLeft < 0
+                ? 'Expired ' + -networkDaysLeft + (networkDaysLeft === -1 ? ' day' : ' days') + ' ago'
+                : networkDaysLeft === 0
+                  ? 'Expires today'
+                  : networkDaysLeft + (networkDaysLeft === 1 ? ' day' : ' days') + ' left'
+          }
+        />
+        {/* The connection, not the account: whether their equipment is
+            logged in right now. Billing status is the badge in the header. */}
+        <Summary
+          label="Network"
+          value={!radius.available ? '—' : radius.online ? 'Online' : 'Offline'}
+          tone={!radius.available ? undefined : radius.online ? 'text-green-400' : 'text-red-400'}
+          sub={
+            !radius.available
+              ? 'Not available'
+              : radius.online
+                ? radius.ip ?? 'Connected now'
+                : radius.lastSeen
+                  ? 'Last seen ' + timeAgo(radius.lastSeen)
+                  : 'Never seen'
+          }
+        />
+      </div>
+
+      <CustomerTabBar hide={money ? [] : ['billing']} />
+
+      <div className={'grid gap-4 lg:grid-cols-2 ' + (showOverview ? '' : 'hidden')}>
         {/* ---------------- Customer Information ---------------- */}
         <Card title="Customer Information" icon={MapPin}>
           <Row label="First Name" value={c.first_name ?? '—'} editing={editing} name="first_name" defaultValue={c.first_name ?? ''} />
@@ -757,18 +855,6 @@ export function CustomerDetail({
             the cut-off day, the expiry and the rules that move it — enough to
             know whether someone should be online, and nothing they owe. */}
         <Card title={money ? 'Billing Information' : 'Service'} icon={money ? Wallet : Wifi}>
-          {/* Straight into the payment flow with this customer preloaded. */}
-          {can(role, 'record_payment') && !editing ? (
-            <div className="px-4 pb-1 pt-3">
-              <Link
-                href={'/dashboard/payments/new?customer=' + c.id}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-green-500"
-              >
-                <Wallet className="h-4 w-4" aria-hidden />
-                Record Payment
-              </Link>
-            </div>
-          ) : null}
 
           {c.catalogAvailable ? (
             <ControlRow
@@ -1039,7 +1125,10 @@ export function CustomerDetail({
           ) : null}
         </Card>
 
-        {/* ---------------- RADIUS / Authentication ---------------- */}
+      </div>
+
+      {/* ---------------- RADIUS / Authentication ---------------- */}
+      <div className={showNetwork ? '' : 'hidden'}>
         {maySeeTech ? (
           <Card title="Network Status" icon={Radio}>
             <ControlRow
@@ -1228,7 +1317,7 @@ export function CustomerDetail({
 
       {/* ---------------- Additional Services ---------------- */}
       {c.catalogAvailable ? (
-        <section className="rounded-xl border border-gray-800 bg-gray-900">
+        <section className={'rounded-xl border border-gray-800 bg-gray-900 ' + (showServices ? '' : 'hidden')}>
           <header className="flex items-center justify-between gap-3 border-b border-gray-800 px-4 py-2.5">
             <span className="flex items-center gap-2">
               <Package className="h-4 w-4 text-gray-500" aria-hidden />

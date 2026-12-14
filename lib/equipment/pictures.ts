@@ -1,0 +1,131 @@
+/**
+ * Which picture shows a piece of equipment (public/equipment).
+ *
+ * THE MODEL DECIDES, NEVER THE KIND ALONE. An ONU whose model ISPMan does not
+ * have a picture of gets the plain ONU drawing, not the nearest lookalike: a
+ * ZTE F663 is not shown as an F660 just because the names are close. Aliases
+ * are only for names that really are the same box (the OLT's "HG8145X6-12" is
+ * the EG8145X6; "F660V8.0" is an F660).
+ *
+ * THE PICTURES ARE ILLUSTRATIONS, not photographs, and their ports are not a
+ * verified map of the device. They are shown beside the device's real
+ * readings, never in place of them, and nothing is clickable on them.
+ *
+ * Radio pictures are cropped to the radio itself: the mounting bracket and
+ * pole are cut off (owner, 13 Dec 2026).
+ */
+
+export type EquipmentPicture = {
+  /** Larger image, for the Network tab. */
+  src: string
+  /** Small image, for lists and the Overview card. */
+  small: string
+  /** What it is, for the alt text and a caption. */
+  label: string
+  /** True for the plain drawing used when the model has no picture. */
+  generic: boolean
+}
+
+type Entry = { key: string; file: string; label: string; aliases?: string[] }
+
+const norm = (s: string) => s.toUpperCase().replace(/^(ZTE|HUAWEI|HW|VSOL|V-SOL|CDATA|C-DATA)[-_ ]+/, '').replace(/[^A-Z0-9]/g, '')
+
+const ONUS: Entry[] = [
+  // Huawei
+  { key: 'HG8010H', file: 'huawei-onu-hg8010h', label: 'Huawei HG8010H' },
+  { key: 'HG8040H', file: 'huawei-onu-hg8040h', label: 'Huawei HG8040H' },
+  { key: 'HG8245H5', file: 'huawei-onu-hg8245h5', label: 'Huawei HG8245H5' },
+  { key: 'HG8245H', file: 'huawei-onu-hg8245h', label: 'Huawei HG8245H', aliases: ['HG8245A', 'HG8245Q'] },
+  { key: 'HG8546M', file: 'huawei-onu-hg8546m', label: 'Huawei HG8546M' },
+  { key: 'EG8010HV6', file: 'huawei-onu-eg8010hv6-10', label: 'Huawei EG8010Hv6' },
+  { key: 'EG8145V5', file: 'huawei-onu-eg8145v5', label: 'Huawei EG8145V5' },
+  { key: 'EG8145X6', file: 'huawei-onu-eg8145x6', label: 'Huawei EG8145X6', aliases: ['HG8145X6'] },
+  { key: 'EG8145X7', file: 'huawei-onu-eg8145x7-10', label: 'Huawei EG8145X7' },
+  // ZTE
+  { key: 'F601', file: 'zte-onu-f601', label: 'ZTE F601' },
+  { key: 'F6600P', file: 'zte-onu-f6600p', label: 'ZTE F6600P' },
+  { key: 'F660', file: 'zte-onu-f660', label: 'ZTE F660' },
+  { key: 'F670L', file: 'zte-onu-f670l', label: 'ZTE F670L' },
+  { key: 'F679L', file: 'zte-onu-f679l', label: 'ZTE F679L' },
+  { key: 'F680', file: 'zte-onu-f680', label: 'ZTE F680' },
+  // V-SOL
+  { key: 'V2801SG', file: 'vsol-onu-v2801sg', label: 'V-SOL V2801SG' },
+  { key: 'V2801RD', file: 'vsol-onu-v2801rd', label: 'V-SOL V2801RD' },
+  { key: 'V2802RH', file: 'vsol-onu-v2802rh', label: 'V-SOL V2802RH' },
+  { key: 'V2802DAC', file: 'vsol-onu-v2802dac', label: 'V-SOL V2802DAC' },
+  { key: 'V2804DAC', file: 'vsol-onu-v2804dac', label: 'V-SOL V2804DAC' },
+  { key: 'V2804ACZ', file: 'vsol-onu-v2804ac-z', label: 'V-SOL V2804AC-Z' },
+  { key: 'V2804ACT', file: 'vsol-onu-v2804act', label: 'V-SOL V2804ACT' },
+  { key: 'HG323RGW', file: 'vsol-onu-hg323rgw', label: 'V-SOL HG323RGW' },
+  { key: 'HG325ACT', file: 'vsol-onu-hg325act', label: 'V-SOL HG325ACT' },
+  { key: 'V2902A', file: 'vsol-onu-v2902a', label: 'V-SOL V2902A' },
+  // C-Data
+  { key: 'FD511GFA10', file: 'cdata-onu-fd511g-fa10', label: 'C-Data FD511G-FA10' },
+  { key: 'FD511GF660', file: 'cdata-onu-fd511g-f660', label: 'C-Data FD511G-F660' },
+  { key: 'FD511GXF670', file: 'cdata-onu-fd511g-x-f670', label: 'C-Data FD511G-X-F670' },
+  { key: 'FD511GXF690', file: 'cdata-onu-fd511g-x-f690', label: 'C-Data FD511G-X-F690' },
+  { key: 'FD512XWR360', file: 'cdata-onu-fd512xw-r360', label: 'C-Data FD512XW-R360' },
+  { key: 'FD512GDR470', file: 'cdata-onu-fd512gd-r470', label: 'C-Data FD512GD-R470' },
+  { key: 'FD512GDR550', file: 'cdata-onu-fd512gd-r550', label: 'C-Data FD512GD-R550' },
+  { key: 'FD604GXR710', file: 'cdata-onu-fd604g-x-r710', label: 'C-Data FD604G-X-R710' },
+  { key: 'FD604GWDXR710', file: 'cdata-onu-fd604gw-dx-r710', label: 'C-Data FD604GW-DX-R710' },
+  { key: 'FD704GWDAXR711', file: 'cdata-onu-fd704gw-dax-r711', label: 'C-Data FD704GW-DAX-R711' },
+]
+
+const RADIOS: Entry[] = [
+  { key: 'LBE5ACGEN2', file: 'ubiquiti-lbe-5ac-gen2', label: 'LiteBeam 5AC Gen2', aliases: ['LITEBEAM5ACGEN2', 'LITEBEAMAC'] },
+  { key: 'NBE5ACGEN2', file: 'ubiquiti-nbe-5ac-gen2', label: 'NanoBeam 5AC Gen2', aliases: ['NANOBEAM5ACGEN2'] },
+  { key: 'PBE5ACGEN2', file: 'ubiquiti-pbe-5ac-gen2', label: 'PowerBeam 5AC Gen2', aliases: ['POWERBEAM5ACGEN2'] },
+  { key: 'RP5ACGEN2', file: 'ubiquiti-rp-5ac-gen2', label: 'Rocket Prism 5AC Gen2', aliases: ['ROCKETPRISM5ACGEN2', 'ROCKETPRISM5AC'] },
+  { key: 'B5C', file: 'mimosa-b5c', label: 'Mimosa B5c' },
+  { key: 'C5X', file: 'mimosa-c5x', label: 'Mimosa C5x' },
+]
+
+const OLTS: Entry[] = [
+  { key: 'C320', file: 'zte-c320', label: 'ZTE C320' },
+  { key: 'FD1608S', file: 'cdata-olt-fd1608s', label: 'C-Data FD1608S' },
+  { key: 'V1600G2B', file: 'vsol-olt-v1600g2-b', label: 'V-SOL V1600G2-B' },
+  { key: 'UFOLT4', file: 'ubiquiti-olt-uf-olt-4', label: 'UFiber OLT' },
+  { key: 'MA5800X7', file: 'huawei-olt-ma5800-x7', label: 'Huawei MA5800-X7' },
+]
+
+/** The longest key the model starts with, or an exact alias. */
+function find(list: Entry[], model: string): Entry | null {
+  const m = norm(model)
+  if (!m) return null
+  let best: Entry | null = null
+  for (const e of list) {
+    if (e.aliases?.some((a) => m === a || m.startsWith(a))) return e
+    if (m.startsWith(e.key) && (!best || e.key.length > best.key.length)) best = e
+  }
+  return best
+}
+
+const pic = (e: Entry): EquipmentPicture => ({
+  src: '/equipment/' + e.file + '.webp',
+  small: '/equipment/' + e.file + '-sm.webp',
+  label: e.label,
+  generic: false,
+})
+
+const plain = (file: string, label: string): EquipmentPicture => ({
+  src: '/equipment/' + file + '.svg',
+  small: '/equipment/' + file + '.svg',
+  label,
+  generic: true,
+})
+
+export function equipmentPicture(d: { kind: string; brand?: string | null; model?: string | null }): EquipmentPicture {
+  const model = (d.model ?? '').trim()
+  if (d.kind === 'onu' || d.kind === 'ont') {
+    const e = model ? find(ONUS, model) : null
+    return e ? pic(e) : plain('generic-ont', model && model !== 'GENERIC' ? model : 'ONU')
+  }
+  if (d.kind === 'olt') {
+    const e = model ? find(OLTS, model) : null
+    return e ? pic(e) : plain('generic-gpon-olt-8', model || 'OLT')
+  }
+  const e = model ? find(RADIOS, model) : null
+  if (e) return pic(e)
+  return plain('generic-unknown-device', [d.brand, model].filter(Boolean).join(' ') || 'Device')
+}
