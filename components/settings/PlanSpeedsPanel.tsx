@@ -3,23 +3,30 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import { applySpeedNow, loadPlanSpeeds, setPlanSpeeds, type SpeedsView } from '@/app/actions/speeds'
+import { applyPlanSpeedsNow, loadPlanSpeeds, setPlanSpeeds, type SpeedsView } from '@/app/actions/speeds'
 import { Modal, portalTarget, settingsInput } from '@/components/settings/Modal'
 
 /**
- * "Plan speeds" for one router, in a pop-up: whether ISPMan sends each
- * customer's plan speed to this router, who that covers, and the switch.
- * See lib/radius/speeds.ts.
+ * "Plan speeds" for one router, in a pop-up: whether ISPMan sets each
+ * customer's queue to their plan speed, which queues that changes, and the
+ * switch. See lib/network/queue-speeds.ts.
  */
 
 const primary = 'rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60'
 const secondary = 'rounded-lg bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-100 hover:bg-gray-700 disabled:opacity-60'
 
-/** "5M/20M" (upload/download) as people say it: "20 down / 5 up Mbps". */
-function said(rate: string) {
-  const [up, down] = rate.split('/')
-  const n = (x: string) => (x.endsWith('k') ? String(Number(x.slice(0, -1)) / 1000) : x.replace(/M$/, ''))
-  return n(down) + ' down / ' + n(up) + ' up Mbps'
+/** "15000000/25000000" (upload/download bits) as people say it: "25 down / 15 up". */
+function said(raw: string | null) {
+  if (!raw) return 'no queue yet'
+  const [u, d] = raw.split('/')
+  const n = (x: string) => {
+    const m = /^([\d.]+)([kKmMgG]?)$/.exec((x ?? '').trim())
+    if (!m) return x
+    const mult = { '': 1, k: 1e3, K: 1e3, m: 1e6, M: 1e6, g: 1e9, G: 1e9 }[m[2]] ?? 1
+    const v = (Number(m[1]) * mult) / 1e6
+    return Number.isInteger(v) ? String(v) : v.toFixed(1)
+  }
+  return n(d) + ' down / ' + n(u) + ' up'
 }
 
 export function PlanSpeedsPanel({ tunnelId, name, onClose }: { tunnelId: number; name: string; onClose: () => void }) {
@@ -58,12 +65,13 @@ export function PlanSpeedsPanel({ tunnelId, name, onClose }: { tunnelId: number;
     setBusy(null)
   }
 
-  const applyNow = async (mac: string) => {
-    setBusy('apply:' + mac)
+  const applyNow = async () => {
+    setBusy('apply')
     setResult(null)
     try {
-      const res = await applySpeedNow({ tunnelId, mac })
+      const res = await applyPlanSpeedsNow(tunnelId)
       setResult(res.ok ? { ok: true, text: res.message } : { ok: false, text: res.error })
+      if (res.ok) await load()
     } catch {
       setResult({ ok: false, text: 'Could not reach ISPMan. Reload the page and try again.' })
     }
@@ -92,57 +100,53 @@ export function PlanSpeedsPanel({ tunnelId, name, onClose }: { tunnelId: number;
           </div>
 
           <p className="text-xs text-gray-400">
-            When on, each customer on this router gets the speed of their service plan in ISPMan. Change a plan, or a
-            customer&apos;s plan, and the router follows. A customer with no plan keeps the router&apos;s own speed limit.
-            A new speed starts when the customer&apos;s device next gets a fresh address; <b className="text-gray-300">Apply now</b> hurries that along.
+            When on, each customer&apos;s queue on this router is set to the speed of their service plan in ISPMan, and
+            changes as soon as their plan does. A customer with no plan keeps the speed their queue has now.
           </p>
 
-          <div className="grid grid-cols-2 gap-2 text-xs">
+          <div className="grid grid-cols-3 gap-2 text-xs">
             <div className="rounded-lg border border-gray-800 px-3 py-2">
-              <p className="text-gray-500">{v.on ? 'Getting their plan speed' : 'Would get their plan speed'}</p>
-              <p className="mt-0.5 text-lg font-semibold text-white">{v.sending.length}</p>
+              <p className="text-gray-500">{v.on ? 'To change' : 'Would change'}</p>
+              <p className="mt-0.5 text-lg font-semibold text-white">{v.changes.length}</p>
             </div>
             <div className="rounded-lg border border-gray-800 px-3 py-2">
-              <p className="text-gray-500">No plan (keep the router&apos;s limit)</p>
+              <p className="text-gray-500">Already at plan speed</p>
+              <p className="mt-0.5 text-lg font-semibold text-white">{v.same}</p>
+            </div>
+            <div className="rounded-lg border border-gray-800 px-3 py-2">
+              <p className="text-gray-500">No plan (left as is)</p>
               <p className="mt-0.5 text-lg font-semibold text-white">{v.noPlan}</p>
             </div>
           </div>
 
-          {v.parentQueue ? (
-            <p className="text-[11px] text-gray-500">Customer speeds sit inside this router&apos;s &quot;{v.parentQueue}&quot; total.</p>
-          ) : null}
-
-          {v.sending.length ? (
-            <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-800">
+          {v.changes.length ? (
+            <div className="max-h-56 overflow-y-auto rounded-lg border border-gray-800">
               <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-gray-900 text-left text-[11px] text-gray-500">
+                  <tr>
+                    <th className="px-3 py-1.5 font-medium">Customer</th>
+                    <th className="px-3 py-1.5 font-medium">Address</th>
+                    <th className="px-3 py-1.5 font-medium">Now</th>
+                    <th className="px-3 py-1.5 font-medium">Plan speed</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  {v.sending.map((s) => (
-                    <tr key={s.mac} className="border-b border-gray-800/70 last:border-0">
+                  {v.changes.map((c) => (
+                    <tr key={c.mac} className="border-t border-gray-800/70">
                       <td className="px-3 py-1.5">
-                        <a href={'/dashboard/customers/' + s.customerId} className="font-mono text-blue-300 hover:underline">{s.mac}</a>
+                        <a href={'/dashboard/customers/' + c.customerId} className="text-blue-300 hover:underline">{c.name}</a>
                       </td>
-                      <td className="px-3 py-1.5 text-gray-300">{said(s.rate)}</td>
-                      <td className="px-3 py-1.5 text-right">
-                        {v.on ? (
-                          <button
-                            type="button"
-                            disabled={busy !== null}
-                            onClick={() => void applyNow(s.mac)}
-                            className="rounded bg-gray-800 px-2 py-0.5 text-[11px] font-semibold text-gray-200 hover:bg-gray-700 disabled:opacity-60"
-                          >
-                            {busy === 'apply:' + s.mac ? 'Applying…' : 'Apply now'}
-                          </button>
-                        ) : null}
-                      </td>
+                      <td className="px-3 py-1.5 font-mono text-gray-400">{c.address}</td>
+                      <td className="px-3 py-1.5 text-gray-400">{said(c.now)}</td>
+                      <td className="px-3 py-1.5 font-semibold text-gray-100">{c.downMbps} down / {c.upMbps} up</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="rounded-lg border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-              No customer on this router has a service plan yet, so there is no speed to send. Add plans under Settings →
-              Service Plans and give customers a plan.
+            <p className="rounded-lg border border-gray-800 px-3 py-2 text-xs text-gray-400">
+              {v.same ? 'Every customer here with a plan is already at their plan speed.' : 'No customer on this router has a plan with a speed yet. Give customers a plan under their details.'}
             </p>
           )}
 
@@ -160,10 +164,10 @@ export function PlanSpeedsPanel({ tunnelId, name, onClose }: { tunnelId: number;
                   placeholder="MAC address, e.g. AA:BB:CC:DD:EE:FF"
                   className={settingsInput + ' font-mono'}
                 />
-                <p className="text-[11px] text-gray-500">Only this customer gets their plan speed. Everyone else keeps the router&apos;s limit.</p>
+                <p className="text-[11px] text-gray-500">Only this customer&apos;s queue is changed. Everyone else keeps the speed they have.</p>
               </>
             ) : (
-              <p className="text-[11px] text-gray-500">Every customer on this router with a plan gets their plan speed.</p>
+              <p className="text-[11px] text-gray-500">Every customer on this router with a plan is set to their plan speed, including the ones listed above.</p>
             )}
           </div>
 
@@ -174,6 +178,11 @@ export function PlanSpeedsPanel({ tunnelId, name, onClose }: { tunnelId: number;
           ) : null}
 
           <div className="flex flex-wrap justify-end gap-2">
+            {v.on && v.changes.length ? (
+              <button type="button" disabled={busy !== null} onClick={() => void applyNow()} className={secondary}>
+                {busy === 'apply' ? 'Setting…' : 'Set speeds now'}
+              </button>
+            ) : null}
             {v.on ? (
               <button type="button" disabled={busy !== null} onClick={() => void run(false, 'off')} className={secondary}>
                 {busy === 'off' ? 'Turning off…' : 'Turn off'}

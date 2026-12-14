@@ -157,8 +157,13 @@ export type SyncResult = { written: number; removed: number; unchanged: number }
  * Safe to run at any time and as often as wanted.
  */
 export async function syncPlanSpeeds(companyId: number): Promise<SyncResult> {
-  const { sending, planRates, all } = await planSpeedsFor(companyId)
-  const want = new Map(sending.map((s) => [s.mac, s.rate]))
+  const { planRates, all } = await planSpeedsFor(companyId)
+  // NO SPEEDS ARE SENT THROUGH RADIUS ANY MORE: they are set on the router's
+  // queues (lib/network/queue-speeds.ts), which takes effect at once. A rate
+  // here would only make the router add a second queue for the customer, in
+  // front of theirs, at their next fresh address. So this now only takes
+  // ISPMan's own rows back.
+  const want = new Map<string, string>()
   const pool = radiusPool()
   const have = new Map<string, string>()
   const macs = all.map((c) => c.mac)
@@ -191,13 +196,36 @@ export async function syncPlanSpeeds(companyId: number): Promise<SyncResult> {
   return { written, removed, unchanged }
 }
 
-/** For the places that change plans: never lets a RADIUS hiccup fail the save. */
-export async function syncPlanSpeedsQuietly(companyId: number): Promise<void> {
+/**
+ * For the places that change plans (a customer's plan, a plan's speed): sets
+ * the new speeds on every router switched on. Never lets a router that does
+ * not answer fail the save, and does not hold the save up: it carries on in
+ * the background and writes what it did to the log.
+ */
+export async function syncPlanSpeedsQuietly(companyId: number, customerIds?: number[]): Promise<void> {
   try {
-    // No router switched on means no rows of ours can exist (turning a router
-    // off takes them back there and then), so an ordinary save costs nothing.
-    if ((await speedRouters(companyId)).length === 0) return
-    await syncPlanSpeeds(companyId)
+    const routers = await speedRouters(companyId)
+    if (routers.length === 0) return
+    const { queueSpeeds } = await import('@/lib/network/queue-speeds')
+    void (async () => {
+      for (const r of routers) {
+        try {
+          const done = await queueSpeeds(companyId, r.tunnelId, {
+            apply: true,
+            onlyMacs: r.only,
+            onlyCustomers: customerIds,
+          })
+          if (done.changes.length) {
+            console.log(
+              '[plan-speeds] ' + r.name + ': ' +
+                done.changes.map((c) => c.name + ' ' + c.address + ' ' + c.downMbps + '/' + c.upMbps).join(', ')
+            )
+          }
+        } catch (err) {
+          console.error('[plan-speeds] could not set speeds on ' + r.name + ':', err instanceof Error ? err.message : err)
+        }
+      }
+    })()
   } catch (err) {
     console.error('[plan-speeds] sync failed for company', companyId, err)
   }

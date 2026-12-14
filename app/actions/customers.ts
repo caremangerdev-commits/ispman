@@ -594,8 +594,9 @@ export async function updateCustomer(
     actor: profile.email,
   })
 
-  // A new plan (or MAC) changes the speed sent to a switched-on router.
-  await syncPlanSpeedsQuietly(company.id)
+  // A new plan (or MAC) changes this customer's queue on a switched-on router,
+  // straight away.
+  await syncPlanSpeedsQuietly(company.id, [id])
 
   revalidatePath('/dashboard/customers/' + id)
   revalidatePath('/dashboard/customers')
