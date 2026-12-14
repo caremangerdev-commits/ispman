@@ -19,12 +19,14 @@ import { CHANNEL_LABELS, type Channel } from '@/lib/messaging/routes'
  * take one click to honour on the phone while they are asking.
  */
 export function ChannelOptOut({
-  customerId, channel, optedOut, canEdit,
+  customerId, channel, optedOut, canEdit, hasAddress = true,
 }: {
   customerId: number
   channel: Channel
   optedOut: boolean
   canEdit: boolean
+  /** False when there is no phone number or email to send to. */
+  hasAddress?: boolean
 }) {
   const [on, setOn] = useState(optedOut)
   const [pending, start] = useTransition()
@@ -60,7 +62,9 @@ export function ChannelOptOut({
           <p className="mt-0.5 text-[11px] text-gray-600">
             {on
               ? 'This customer has asked not to receive ' + noun + '.'
-              : 'This customer can receive ' + noun + '.'}
+              : !hasAddress
+                ? (channel === 'sms' ? 'No phone number on file, so no ' : 'No email address on file, so no ') + noun + ' can be sent.'
+                : 'This customer can receive ' + noun + '.'}
           </p>
           {error ? <p className="mt-0.5 text-[11px] text-red-400">{error}</p> : null}
         </div>
@@ -86,6 +90,6 @@ export function ChannelOptOut({
 }
 
 /** The SMS toggle under its original name, for the existing caller. */
-export function SmsOptOut(props: { customerId: number; optedOut: boolean; canEdit: boolean }) {
+export function SmsOptOut(props: { customerId: number; optedOut: boolean; canEdit: boolean; hasAddress?: boolean }) {
   return <ChannelOptOut channel="sms" {...props} />
 }

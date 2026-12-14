@@ -536,6 +536,20 @@ export async function updateCustomer(
     if (rule) patch.expiry_rule = toExpiryRule(rule)
   }
 
+  // ONE SECTION AT A TIME. The record is edited card by card, and a card posts
+  // only its own fields. With `partial` set, a field the form did not carry is
+  // left exactly as stored instead of being written blank — otherwise saving a
+  // phone number would wipe the plan, the MAC and everything else not on show.
+  const partial = formData.has('partial')
+  if (partial) {
+    for (const key of Object.keys(patch)) {
+      if (!formData.has(key)) delete patch[key]
+    }
+    if (Object.keys(patch).length === 0 && !formData.has('addons_section')) {
+      return { ok: true }
+    }
+  }
+
   const db = tenantClient()
 
   // READ BEFORE WRITE, so the log can say what the value WAS, and so the MAC
@@ -547,7 +561,7 @@ export async function updateCustomer(
   // is not asked for columns it does not have.
   const { data: beforeRow } = await db
     .from('customers')
-    .select(Object.keys(patch).join(', '))
+    .select(['first_name', 'last_name', ...Object.keys(patch)].filter((k, i, a) => a.indexOf(k) === i).join(', '))
     .eq('company_id', company.id)
     .eq('id', id)
     .maybeSingle()
@@ -577,18 +591,20 @@ export async function updateCustomer(
     }
   }
 
-  const { error } = await db
-    .from('customers')
-    .update(patch)
-    .eq('company_id', company.id)
-    .eq('id', id)
+  if (Object.keys(patch).length) {
+    const { error } = await db
+      .from('customers')
+      .update(patch)
+      .eq('company_id', company.id)
+      .eq('id', id)
 
-  if (error) return { ok: false, error: 'Could not save changes: ' + error.message }
+    if (error) return { ok: false, error: 'Could not save changes: ' + error.message }
+  }
 
   // Not for a role without money: syncAddons reads an absent list as "none",
   // and would strip every add-on the customer has.
   let addonChange: FieldChange | null = null
-  if (caps.catalog && mayMoney) {
+  if (caps.catalog && mayMoney && (!partial || formData.has('addons_section'))) {
     const result = await syncAddons(company.id, id, formData)
     if (!result.ok) return result.error
     addonChange = result.change
@@ -692,7 +708,7 @@ async function logCustomerUpdate(input: {
   // readable as "FILE A → FILE B" a year later.
   await resolveNames(companyId, changes)
 
-  const name = [patch.first_name, patch.last_name].filter(Boolean).join(' ').trim()
+  const name = [patch.first_name ?? before.first_name, patch.last_name ?? before.last_name].filter(Boolean).join(' ').trim()
 
   await logEvent({
     customerId,

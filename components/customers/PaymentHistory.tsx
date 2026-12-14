@@ -48,8 +48,12 @@ function DocButton({ href, icon: Icon, children }: { href: string; icon: React.E
 }
 
 export function PaymentHistory({
-  customerId, customerName, payments, totalLabel, lastLabel, symbol,
+  customerId, customerName, payments, totalLabel, lastLabel, lastDate = null, canRecord = false, symbol,
 }: {
+  /** When the last payment was made, shown under its amount. */
+  lastDate?: string | null
+  /** Offers Record payment in the empty list. */
+  canRecord?: boolean
   symbol: string
   customerId: number
   customerName: string
@@ -79,13 +83,14 @@ export function PaymentHistory({
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-3">
         {[
-          { label: 'Total paid', value: totalLabel },
-          { label: 'Last payment', value: lastLabel ?? '—' },
-          { label: 'Payments received', value: String(payments.length) },
+          { label: 'Total paid', value: totalLabel, sub: null },
+          { label: 'Last payment', value: lastLabel ?? '—', sub: lastDate },
+          { label: 'Payments received', value: String(payments.length), sub: null },
         ].map((m) => (
           <div key={m.label} className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-3">
             <p className="text-xs font-medium text-gray-500">{m.label}</p>
             <p className="mt-1 truncate text-xl font-semibold tabular-nums text-white">{m.value}</p>
+            {m.sub ? <p className="truncate text-xs text-gray-500">{m.sub}</p> : null}
           </div>
         ))}
       </div>
@@ -97,13 +102,43 @@ export function PaymentHistory({
         </span>
         <DocButton href={base + '?template=statement'} icon={ScrollText}>Statement</DocButton>
         <DocButton href={base + '?template=ledger'} icon={BookOpen}>Ledger</DocButton>
-        <DocButton href={base + '?template=receipt'} icon={Receipt}>Receipt</DocButton>
+        {payments.length ? (
+          <DocButton href={base + '?template=receipt'} icon={Receipt}>Receipt</DocButton>
+        ) : (
+          <span
+            title="There is no payment to put on a receipt yet."
+            className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-gray-800 bg-gray-900 px-3 py-1.5 text-xs font-semibold text-gray-600"
+          >
+            <Receipt className="h-3.5 w-3.5" aria-hidden />
+            Receipt
+          </span>
+        )}
       </div>
 
       <section className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 px-4 py-3">
           <h2 className="text-sm font-semibold text-white">Payment history</h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+            {[
+              { label: 'Last 30 days', days: 30 },
+              { label: 'Last 90 days', days: 90 },
+              { label: 'This year', days: -1 },
+            ].map((r) => {
+              const today = new Date()
+              const ymd = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+              const start = r.days < 0 ? today.getFullYear() + '-01-01' : ymd(new Date(today.getTime() - r.days * 86_400_000))
+              const on = from === start && !to
+              return (
+                <button
+                  key={r.label}
+                  type="button"
+                  onClick={() => { setFrom(on ? '' : start); setTo(''); setPage(0) }}
+                  className={'rounded-md px-2 py-1 font-medium transition ' + (on ? 'bg-blue-600 text-[#ffffff]' : 'bg-gray-800 text-gray-300 hover:bg-gray-700')}
+                >
+                  {r.label}
+                </button>
+              )
+            })}
             <label className="flex items-center gap-1.5">
               From
               <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(0) }} className={dateInput} />
@@ -121,9 +156,19 @@ export function PaymentHistory({
         </header>
 
         {shown.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-gray-500">
-            {payments.length === 0 ? 'No payments recorded for this customer.' : 'No payments between those dates.'}
-          </p>
+          <div className="px-5 py-10 text-center">
+            <p className="text-sm text-gray-500">
+              {payments.length === 0 ? 'No payments recorded for this customer yet.' : 'No payments between those dates.'}
+            </p>
+            {payments.length === 0 && canRecord ? (
+              <Link
+                href={'/dashboard/payments/new?customer=' + customerId}
+                className="mt-3 inline-flex items-center rounded-lg bg-green-600 px-3.5 py-1.5 text-xs font-semibold text-[#ffffff] transition hover:bg-green-500"
+              >
+                Record payment
+              </Link>
+            ) : null}
+          </div>
         ) : (
           <>
             {/* Phone: rows of prose, date and amount first. */}

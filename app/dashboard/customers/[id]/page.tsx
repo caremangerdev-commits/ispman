@@ -267,24 +267,6 @@ export default async function CustomerDetailPage({
         {usage ? <UsageBlock usage={usage} polling={!usage.empty || caps.routerLogins} /> : null}
       </TabPanel>
 
-      {/* ---------------- Services: one-off charges beside the add-ons ---------------- */}
-      <TabPanel tab="services">
-
-      {/* Money owed that is not service. Beside the record rather than inside
-          its billing card, because it does not decide access and must not
-          read as part of the service balance. */}
-      {caps.charges && money ? (
-        <OneOffCharges
-          customerId={customer.id}
-          customerName={fullName(customer)}
-          charges={charges}
-          categories={paymentCategories}
-          canAdd={can(profile.role, 'add_charge')}
-          canManage={can(profile.role, 'manage_charges')}
-        />
-      ) : null}
-      </TabPanel>
-
       {/* ---------------- Activity: what was done to this record ---------------- */}
       <TabPanel tab="activity">
       <NetworkHistory entries={networkHistory} />
@@ -298,6 +280,16 @@ export default async function CustomerDetailPage({
       </TabPanel>
 
       <TabPanel tab="billing">
+      {caps.charges && money ? (
+        <OneOffCharges
+          customerId={customer.id}
+          customerName={fullName(customer)}
+          charges={charges}
+          categories={paymentCategories}
+          canAdd={can(profile.role, 'add_charge')}
+          canManage={can(profile.role, 'manage_charges')}
+        />
+      ) : null}
 
       {/* Payment history, with the bill and statement links. Not rendered at
           all without money: there is no empty card saying something is hidden.
@@ -309,6 +301,8 @@ export default async function CustomerDetailPage({
           symbol={symbol}
           totalLabel={formatCurrency(totalPaid, symbol)}
           lastLabel={payments[0] ? formatCurrency(payments[0].amount, symbol) : null}
+          lastDate={payments[0] ? formatInstant(payments[0].payment_date, settings.timezone, { day: 'numeric', month: 'short', year: 'numeric' }) : null}
+          canRecord={can(profile.role, 'record_payment')}
           payments={payments.map((p) => ({
             id: p.id,
             ymd: instantToDateOnly(new Date(p.payment_date), settings.timezone),

@@ -32,6 +32,8 @@ export type CustomerDevice = {
   notes: string | null
   /** For an ONU: its last reading by the background pass. Absent if never read. */
   live?: { online: boolean; rx: number | null; phase: string | null; readAt: string } | null
+  /** For an ONU: its daily light readings, oldest first (last 60 days). */
+  signal?: { day: string; min: number | null; max: number | null; last: number | null }[]
 }
 
 type Row = {
@@ -97,6 +99,25 @@ export async function customerDevices(companyId: number, customerId: number): Pr
         const rx = Number.parseFloat(String(r.rx ?? ''))
         const d = devices.find((x) => x.serial === r.serial)
         if (d) d.live = { online: r.online, rx: Number.isFinite(rx) ? rx : null, phase: r.phase, readAt: r.updated_at }
+      }
+    }
+    // The daily light readings the background pass keeps, for the history line.
+    const since = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10)
+    const hist = await tenantClient()
+      .from('onu_signal_daily')
+      .select('serial, day, rx_min, rx_max, rx_last')
+      .eq('company_id', companyId)
+      .in('serial', serials)
+      .gte('day', since)
+      .order('day')
+    if (!hist.error) {
+      const n = (v: unknown) => {
+        const x = Number.parseFloat(String(v ?? ''))
+        return Number.isFinite(x) ? x : null
+      }
+      for (const r of (hist.data ?? []) as { serial: string; day: string; rx_min: unknown; rx_max: unknown; rx_last: unknown }[]) {
+        const d = devices.find((x) => x.serial === r.serial)
+        if (d) (d.signal ??= []).push({ day: r.day, min: n(r.rx_min), max: n(r.rx_max), last: n(r.rx_last) })
       }
     }
   }
