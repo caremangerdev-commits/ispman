@@ -425,8 +425,18 @@ export function CustomerDetail({
    * rate only changes when the person editing says so.
    */
   const [priceAsk, setPriceAsk] = useState<{ to: number } | null>(null)
+  const [customDown, setCustomDown] = useState('')
+  const [customUp, setCustomUp] = useState('')
   function choosePlan(value: string) {
     setPlanId(value)
+    if (value === 'custom') {
+      // A custom speed has no price of its own: the rate stays as it is and
+      // can be typed in the Monthly Rate box.
+      setPriceAsk(null)
+      setCustomDown(String(c.servicePlan?.speed_down_mbps ?? ''))
+      setCustomUp(String(c.servicePlan?.speed_up_mbps ?? ''))
+      return
+    }
     const plan = servicePlans.find((p) => String(p.id) === value)
     const to = plan ? Number(plan.monthly_price) : NaN
     setPriceAsk(plan && Number.isFinite(to) && to !== Number(rate) ? { to } : null)
@@ -776,10 +786,48 @@ export function CustomerDetail({
                     className={inputCls}
                   >
                     <option value="">No plan</option>
-                    {servicePlans.map((p) => (
-                      <option key={p.id} value={p.id}>{describePlan(p)}</option>
-                    ))}
+                    {/* Plans in use for sale, plus this customer's own (a
+                        custom speed is kept as a plan nobody else is offered). */}
+                    {servicePlans
+                      .filter((p) => p.status !== 'inactive' || String(p.id) === planId || p.id === c.servicePlanId)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>{describePlan(p)}</option>
+                      ))}
+                    <option value="custom">Custom speed…</option>
                   </select>
+                  {planId === 'custom' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="text-xs text-gray-400">
+                        Download (Mbps)
+                        <input
+                          name="custom_down_mbps"
+                          type="number"
+                          min="0.5"
+                          step="0.5"
+                          required
+                          value={customDown}
+                          onChange={(e) => setCustomDown(e.target.value)}
+                          className={inputCls + ' mt-1'}
+                        />
+                      </label>
+                      <label className="text-xs text-gray-400">
+                        Upload (Mbps)
+                        <input
+                          name="custom_up_mbps"
+                          type="number"
+                          min="0.5"
+                          step="0.5"
+                          required
+                          value={customUp}
+                          onChange={(e) => setCustomUp(e.target.value)}
+                          className={inputCls + ' mt-1'}
+                        />
+                      </label>
+                      <p className="col-span-2 text-[11px] text-gray-500">
+                        Takes effect on the router when you save. Set the monthly rate below if the price changes too.
+                      </p>
+                    </div>
+                  ) : null}
                   {priceAsk ? (
                     <div className="rounded-lg border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs text-gray-200">
                       <p>

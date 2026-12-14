@@ -508,7 +508,15 @@ export async function updateCustomer(
     patch.customer_category = toCustomerCategory(str(formData, 'customer_category'))
     patch.notes = str(formData, 'notes') || null
     patch.misc_category_id = numOrNull(formData, 'misc_category_id')
-    if (mayMoney) patch.service_plan_id = numOrNull(formData, 'service_plan_id')
+    if (mayMoney) {
+      if (str(formData, 'service_plan_id') === 'custom') {
+        const custom = await customSpeedPlan(company.id, formData)
+        if ('error' in custom) return { ok: false, error: custom.error }
+        patch.service_plan_id = custom.id
+      } else {
+        patch.service_plan_id = numOrNull(formData, 'service_plan_id')
+      }
+    }
   }
 
   // Expiry mode changes who gets free days on a late renewal, so it needs the
@@ -1664,4 +1672,46 @@ async function logDeletion(id: number, doomed: Doomed, actor: string): Promise<v
       ' | log_rows_deleted=' + doomed.logRows +
       ' | by=' + actor,
   })
+}
+
+/**
+ * A custom speed is kept as a plan of its own, "Custom 25↓ 10↑": not offered
+ * on forms (inactive) and shared by every customer given that same speed. So
+ * everything that works from a plan (the router queues, the speed shown on
+ * the customer) works for it too, without a second kind of speed to track.
+ * It carries no price; the customer's monthly rate is theirs.
+ */
+async function customSpeedPlan(companyId: number, formData: FormData): Promise<{ id: number } | { error: string }> {
+  const down = Number.parseFloat(str(formData, 'custom_down_mbps'))
+  const up = Number.parseFloat(str(formData, 'custom_up_mbps'))
+  if (!(down > 0) || !(up > 0) || down > 10000 || up > 10000) {
+    return { error: 'Enter the custom download and upload speed in Mbps.' }
+  }
+  const name = 'Custom ' + down + '/' + up
+  const db = tenantClient()
+  const { data: found } = await db
+    .from('service_plans')
+    .select('id')
+    .eq('company_id', companyId)
+    .eq('name', name)
+    .eq('speed_down_mbps', down)
+    .eq('speed_up_mbps', up)
+    .limit(1)
+  const existing = (found ?? [])[0] as { id: number } | undefined
+  if (existing) return { id: existing.id }
+  const { data, error } = await db
+    .from('service_plans')
+    .insert({
+      company_id: companyId,
+      name,
+      speed_down_mbps: down,
+      speed_up_mbps: up,
+      monthly_price: 0,
+      status: 'inactive',
+      description: 'Custom speed for individual customers',
+    })
+    .select('id')
+    .single()
+  if (error || !data) return { error: 'Could not save the custom speed: ' + (error?.message ?? 'no reply') }
+  return { id: (data as { id: number }).id }
 }
