@@ -413,16 +413,23 @@ export function CustomerDetail({
     setExpiryRule(c.expiryRule)
     setPlanId(c.servicePlanId ? String(c.servicePlanId) : '')
     setRate(String(Number(money?.monthly_rate ?? 0)))
+    setPriceAsk(null)
     setAddons(selectedAddonIds)
     setFormKey((k) => k + 1)
     setEditing(false)
   }
 
-  /** Picking a plan pre-fills the rate; it stays editable afterwards. */
+  /**
+   * Picking a plan changes the speed. The price is asked, not assumed (owner,
+   * 13 Dec 2026): a customer moved to a faster plan may be on a deal, so the
+   * rate only changes when the person editing says so.
+   */
+  const [priceAsk, setPriceAsk] = useState<{ to: number } | null>(null)
   function choosePlan(value: string) {
     setPlanId(value)
     const plan = servicePlans.find((p) => String(p.id) === value)
-    if (plan) setRate(String(Number(plan.monthly_price)))
+    const to = plan ? Number(plan.monthly_price) : NaN
+    setPriceAsk(plan && Number.isFinite(to) && to !== Number(rate) ? { to } : null)
   }
 
   // PPPoE authenticates by username, so its MAC is optional rather than hidden.
@@ -761,17 +768,45 @@ export function CustomerDetail({
               editing={editing && money !== null}
               value={c.servicePlan ? describePlan(c.servicePlan) : '—'}
               control={
-                <select
-                  name="service_plan_id"
-                  value={planId}
-                  onChange={(e) => choosePlan(e.target.value)}
-                  className={inputCls}
-                >
-                  <option value="">No plan</option>
-                  {servicePlans.map((p) => (
-                    <option key={p.id} value={p.id}>{describePlan(p)}</option>
-                  ))}
-                </select>
+                <div className="space-y-2">
+                  <select
+                    name="service_plan_id"
+                    value={planId}
+                    onChange={(e) => choosePlan(e.target.value)}
+                    className={inputCls}
+                  >
+                    <option value="">No plan</option>
+                    {servicePlans.map((p) => (
+                      <option key={p.id} value={p.id}>{describePlan(p)}</option>
+                    ))}
+                  </select>
+                  {priceAsk ? (
+                    <div className="rounded-lg border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs text-gray-200">
+                      <p>
+                        Change the monthly rate from {fmtMoney(Number(rate) || 0)} to {fmtMoney(priceAsk.to)} as well?
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRate(String(priceAsk.to))
+                            setPriceAsk(null)
+                          }}
+                          className="rounded-md bg-blue-600 px-2.5 py-1 font-semibold text-white hover:bg-blue-500"
+                        >
+                          Yes, change to {fmtMoney(priceAsk.to)}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPriceAsk(null)}
+                          className="rounded-md bg-gray-800 px-2.5 py-1 font-semibold text-gray-200 hover:bg-gray-700"
+                        >
+                          Keep {fmtMoney(Number(rate) || 0)}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
               }
             />
           ) : null}
