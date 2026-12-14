@@ -743,9 +743,11 @@ export function RecordPaymentForm({
   // (lib/payments/service-payment.ts): anniversary only for a customer set to it
   // whose company the prepaid calendar model does not apply to. `calendar` is
   // non-null exactly when the model applies (loadPaymentContext).
+  // From Payment Date: months start on the day they pay (the server's rule).
+  const fromPayment = selected?.expiry_mode === 'from_payment' && calendar === null
   const expiryRule: ExpiryRule =
-    selected?.expiry_rule === 'anniversary' && calendar === null ? 'anniversary' : 'company'
-  const anniversaryDay = selected?.anniversary_day ?? null
+    fromPayment || (selected?.expiry_rule === 'anniversary' && calendar === null) ? 'anniversary' : 'company'
+  const anniversaryDay = fromPayment ? null : selected?.anniversary_day ?? null
 
   const periodGranted =
     selected !== null && !calendarCounted &&
@@ -821,7 +823,7 @@ export function RecordPaymentForm({
           rule: expiryRule,
           cutOffDay: selected.cut_off_date,
           anniversaryDay,
-          currentExpiry: walkFrom,
+          currentExpiry: fromPayment ? null : walkFrom,
           from: today,
           months: monthsBought,
         })

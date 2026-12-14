@@ -408,8 +408,16 @@ export async function recordServicePayment(input: ServicePaymentInput): Promise<
   // model keeps both the money and the expiry and the setting is inert. Every
   // other customer is 'company', and for them nothing below differs from
   // before 0039: renewalExpiry is serviceExpiry for the company rule.
-  const expiryRule: ExpiryRule =
-    caps.anniversaryExpiry && !model ? toExpiryRule(customer.expiry_rule) : 'company'
+  //
+  // FROM PAYMENT DATE (customers.expiry_mode = from_payment). The customer's
+  // months start on the day they pay, whatever their old expiry said: paid the
+  // 14th, good to the 14th of the next month. Landed as an anniversary counted
+  // from the payment date alone. Not under the prepaid calendar model, for the
+  // same reason anniversary is not.
+  const fromPayment = caps.expiryMode && !model && customer.expiry_mode === 'from_payment'
+  const expiryRule: ExpiryRule = fromPayment
+    ? 'anniversary'
+    : caps.anniversaryExpiry && !model ? toExpiryRule(customer.expiry_rule) : 'company'
   const anniversaryDay = caps.anniversaryExpiry ? toAnniversaryDay(customer.anniversary_day) : null
 
   // Service has ended: the registry knows the customer and their access is
@@ -710,8 +718,8 @@ export async function recordServicePayment(input: ServicePaymentInput): Promise<
           // the held expiry while active, the payment date once cut off.
           rule: expiryRule,
           cutOffDay: customer.cut_off_date ?? null,
-          anniversaryDay,
-          currentExpiry: walkFrom,
+          anniversaryDay: fromPayment ? null : anniversaryDay,
+          currentExpiry: fromPayment ? null : walkFrom,
           from: paymentDate,
           // A prepayment moves the expiry the WHOLE distance now, not one month
           // per bill run. The customer paid for the months today, so they hold
@@ -726,7 +734,7 @@ export async function recordServicePayment(input: ServicePaymentInput): Promise<
   const anniversaryDayUsed =
     expiryRule === 'anniversary' && monthsPaid > 0 && calendarDate === null
       ? anniversaryExpiry({
-          currentExpiry: walkFrom,
+          currentExpiry: fromPayment ? null : walkFrom,
           from: paymentDate,
           months: monthsPaid,
           anniversaryDay,
