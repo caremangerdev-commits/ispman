@@ -2,8 +2,8 @@
  * Which picture shows a piece of equipment (public/equipment).
  *
  * THE MODEL DECIDES, NEVER THE KIND ALONE. An ONU whose model ISPMan does not
- * have a picture of gets the plain ONU drawing, not the nearest lookalike: a
- * ZTE F663 is not shown as an F660 just because the names are close. Aliases
+ * have a picture of gets no picture, not the nearest lookalike: an F673 is not
+ * shown as an F670L just because the names are close. Aliases
  * are only for names that really are the same box (the OLT's "HG8145X6-12" is
  * the EG8145X6; "F660V8.0" is an F660).
  *
@@ -22,8 +22,6 @@ export type EquipmentPicture = {
   small: string
   /** What it is, for the alt text and a caption. */
   label: string
-  /** True for the plain drawing used when the model has no picture. */
-  generic: boolean
 }
 
 type Entry = { key: string; file: string; label: string; aliases?: string[] }
@@ -108,27 +106,17 @@ const pic = (e: Entry): EquipmentPicture => ({
   src: '/equipment/' + e.file + '.webp',
   small: '/equipment/' + e.file + '-sm.webp',
   label: e.label,
-  generic: false,
 })
 
-const plain = (file: string, label: string): EquipmentPicture => ({
-  src: '/equipment/' + file + '.svg',
-  small: '/equipment/' + file + '.svg',
-  label,
-  generic: true,
-})
-
-export function equipmentPicture(d: { kind: string; brand?: string | null; model?: string | null }): EquipmentPicture {
+/**
+ * The picture for a device, or null when the owner has not supplied one for
+ * its model. NO DRAWN STAND-INS (owner, 14 Dec 2026): a device is shown with
+ * one of the supplied pictures or with none.
+ */
+export function equipmentPicture(d: { kind: string; brand?: string | null; model?: string | null }): EquipmentPicture | null {
   const model = (d.model ?? '').trim()
-  if (d.kind === 'onu' || d.kind === 'ont') {
-    const e = model ? find(ONUS, model) : null
-    return e ? pic(e) : plain('generic-ont', model && model !== 'GENERIC' ? model : 'ONU')
-  }
-  if (d.kind === 'olt') {
-    const e = model ? find(OLTS, model) : null
-    return e ? pic(e) : plain('generic-gpon-olt-8', model || 'OLT')
-  }
-  const e = model ? find(RADIOS, model) : null
-  if (e) return pic(e)
-  return plain('generic-unknown-device', [d.brand, model].filter(Boolean).join(' ') || 'Device')
+  if (!model) return null
+  const list = d.kind === 'onu' || d.kind === 'ont' ? ONUS : d.kind === 'olt' ? OLTS : RADIOS
+  const e = find(list, model)
+  return e ? pic(e) : null
 }

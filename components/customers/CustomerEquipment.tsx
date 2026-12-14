@@ -64,12 +64,14 @@ export function CustomerEquipment({
             const p = equipmentPicture(d)
             return (
               <li key={d.id} className={'flex gap-4 px-4 ' + (compact ? 'items-center py-3' : 'flex-col py-4 sm:flex-row sm:items-start')}>
-                <div className={compact ? '' : 'flex justify-center rounded-lg bg-gray-950 p-3 sm:w-72'}>
-                  <DeviceAvatar kind={d.kind} brand={d.brand} model={d.model} size={compact ? 'md' : 'lg'} />
-                </div>
+                {p ? (
+                  <div className={compact ? '' : 'flex justify-center rounded-lg bg-gray-950 p-3 sm:w-72'}>
+                    <DeviceAvatar kind={d.kind} brand={d.brand} model={d.model} size={compact ? 'md' : 'lg'} />
+                  </div>
+                ) : null}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-white">
-                    {p.generic ? [d.brand, d.model && d.model !== 'GENERIC' ? d.model : null].filter(Boolean).join(' ') || KIND[d.kind] || 'Device' : p.label}
+                    {p ? p.label : [d.brand, d.model && d.model !== 'GENERIC' ? d.model : null].filter(Boolean).join(' ') || KIND[d.kind] || 'Device'}
                   </p>
                   <p className="text-xs text-gray-500">{KIND[d.kind] ?? 'Device'}{d.name && d.name !== d.model ? ' · ' + d.name : ''}</p>
                   <div className="mt-1.5"><Status d={d} /></div>
@@ -120,7 +122,7 @@ export function CustomerEquipment({
                   ) : d.kind === 'onu' && d.live?.online ? (
                     <p className="mt-1 text-xs text-gray-500">Light <Rx dbm={d.live.rx} /></p>
                   ) : null}
-                  {!compact && !p.generic ? (
+                  {!compact && p ? (
                     <p className="mt-3 text-[11px] text-gray-500">Picture is an illustration of the model; port positions may differ.</p>
                   ) : null}
                 </div>
