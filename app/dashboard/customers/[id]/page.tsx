@@ -1,4 +1,3 @@
-import { BILL_TEMPLATE_LABELS } from '@/lib/bill/settings'
 import { getGeneralSettings } from '@/lib/data/company'
 import { getSchemaCapabilities } from '@/lib/schema'
 import { taxIdLabel } from '@/lib/tax-id'
@@ -11,7 +10,7 @@ import { Plus } from 'lucide-react'
 
 import { CustomerDetail } from '@/components/customers/CustomerDetail'
 import { ChangeHistory } from '@/components/customers/ChangeHistory'
-import { SendBillButton } from '@/components/customers/SendBillButton'
+import { PaymentHistory } from '@/components/customers/PaymentHistory'
 import { NetworkHistory } from '@/components/customers/NetworkHistory'
 import { CustomerEquipment } from '@/components/customers/CustomerEquipment'
 import { TabLink, TabPanel } from '@/components/customers/CustomerTabs'
@@ -127,7 +126,9 @@ export default async function CustomerDetailPage({
       : null
 
   return (
-    <div className="space-y-4">
+    // A faint grey canvas so the white cards stand apart, as on the Network
+    // page. The router setup banner above it is the layout's and stays put.
+    <div className="space-y-4 rounded-2xl bg-[#F8FAFC] p-3 sm:p-5">
       {/* A technician or cashier reaches a record by searching and has no
           customer list to go back to; the link would bounce them off an
           access-denied redirect. */}
@@ -260,10 +261,6 @@ export default async function CustomerDetailPage({
 
       {/* ---------------- Network ---------------- */}
       <TabPanel tab="network">
-        <CustomerEquipment
-          devices={devices}
-          oltNames={Object.fromEntries((olts ?? []).map((o) => [o.id, o.name]))}
-        />
         {/* How much they have used. Null means migration 0053 is not applied,
             and the block hides rather than showing a zero that would be
             mistaken for a fact. */}
@@ -306,168 +303,28 @@ export default async function CustomerDetailPage({
           all without money: there is no empty card saying something is hidden.
           The links' route refuses the role as well (api/customers/[id]/bill). */}
       {money ? (
-      <section className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
-        <header className="flex items-baseline justify-between gap-3 border-b border-gray-800 px-5 py-3">
-          <h2 className="text-sm font-semibold text-white">Payment History</h2>
-          <div className="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1">
-            {/* The same PDF the customer downloads from the portal, from the
-                same loader (lib/data/bill.ts). The company's template is
-                "Bill"; the other two are there to print on request. */}
-            <span className="text-xs text-gray-500">
-              <a
-                href={'/api/customers/' + customer.id + '/bill'}
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium text-blue-400 hover:text-blue-300"
-              >
-                Bill (PDF)
-              </a>
-              {/* The same PDF by email, and/or the bill in words by text, shown
-                  in a pop-up before it goes. The pop-up says which channel
-                  cannot be used for this customer and why. */}
-              {' · '}
-              <SendBillButton
-                customerId={customer.id}
-                customerName={[customer.first_name, customer.last_name].filter(Boolean).join(' ') || 'this customer'}
-              />
-              {' · '}
-              {(['statement', 'ledger', 'receipt'] as const).map((t, i) => (
-                <span key={t}>
-                  {i > 0 ? ' · ' : ''}
-                  <a
-                    href={'/api/customers/' + customer.id + '/bill?template=' + t}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hover:text-gray-300"
-                  >
-                    {BILL_TEMPLATE_LABELS[t]}
-                  </a>
-                </span>
-              ))}
-            </span>
-            <p className="text-xs text-gray-500">
-              {payments.length} {payments.length === 1 ? 'payment' : 'payments'}
-            </p>
-          </div>
-        </header>
-
-        {payments.length === 0 ? (
-          <p className="px-5 py-10 text-center text-sm text-gray-600">
-            No payments recorded for this customer.
-          </p>
-        ) : (
-          <>
-          {/* Phone: the same payments as rows of prose rather than a 720px
-              table scrolled through a 360px window. Date and amount lead,
-              because those are what anyone querying a payment reads out. */}
-          <ul className="divide-y divide-gray-800 lg:hidden">
-            {payments.map((p) => (
-              <li key={p.id} className="px-4 py-3">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-sm text-gray-300">
-                    {formatInstant(p.payment_date, settings.timezone, {
-                      day: 'numeric', month: 'short', year: 'numeric',
-                    })}
-                  </span>
-                  <span className="font-semibold tabular-nums text-gray-100">
-                    {formatCurrency(p.amount, symbol)}
-                  </span>
-                </div>
-
-                {/* The account was credited the bill only. Staff fielding a
-                    "my bank says I paid more" call need the other two
-                    figures in front of them. */}
-                {Number(p.surcharge) > 0 ? (
-                  <div className="mt-0.5 text-right text-xs tabular-nums text-gray-500">
-                    card fee {formatCurrency(p.surcharge ?? 0, symbol)}, charged{' '}
-                    {formatCurrency(p.charged ?? 0, symbol)}
-                  </div>
-                ) : null}
-
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
-                  <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-300">
-                    {p.payment_type ?? 'other'}
-                  </span>
-                  {p.months_paid ? <span>{p.months_paid} mo</span> : null}
-                  <span className="text-gray-700">|</span>
-                  <span>{p.agent ?? '—'}</span>
-                </div>
-
-                {p.notes ? (
-                  <p className="mt-1 text-xs leading-snug text-gray-500">{p.notes}</p>
-                ) : null}
-              </li>
-            ))}
-
-            <li className="flex items-baseline justify-between gap-3 bg-gray-950/40 px-4 py-3">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                Total Paid
-              </span>
-              <span className="text-sm font-semibold tabular-nums text-white">
-                {formatCurrency(totalPaid, symbol)}
-              </span>
-            </li>
-          </ul>
-
-          <div className="hidden overflow-x-auto lg:block">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-gray-800 text-[11px] uppercase tracking-wider text-gray-500">
-                  <th scope="col" className="px-5 py-2 font-semibold">Date</th>
-                  <th scope="col" className="px-5 py-2 text-right font-semibold">Amount</th>
-                  <th scope="col" className="px-5 py-2 text-right font-semibold">Months</th>
-                  <th scope="col" className="px-5 py-2 font-semibold">Type</th>
-                  <th scope="col" className="px-5 py-2 font-semibold">Agent</th>
-                  <th scope="col" className="px-5 py-2 font-semibold">Notes</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-800">
-                {payments.map((p) => (
-                  <tr key={p.id} className="transition hover:bg-gray-800/40">
-                    <td className="px-5 py-2 text-gray-300">
-                      {formatInstant(p.payment_date, settings.timezone, {
-                        day: 'numeric', month: 'short', year: 'numeric',
-                      })}
-                    </td>
-                    <td className="px-5 py-2 text-right font-medium tabular-nums text-gray-100">
-                      {formatCurrency(p.amount, symbol)}
-                      {Number(p.surcharge) > 0 ? (
-                        <span className="mt-0.5 block text-[11px] font-normal leading-snug text-gray-500">
-                          card fee {formatCurrency(p.surcharge ?? 0, symbol)}
-                          <br />
-                          charged {formatCurrency(p.charged ?? 0, symbol)}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-5 py-2 text-right tabular-nums text-gray-400">
-                      {p.months_paid ?? '—'}
-                    </td>
-                    <td className="px-5 py-2">
-                      <span className="rounded bg-gray-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-300">
-                        {p.payment_type ?? 'other'}
-                      </span>
-                    </td>
-                    <td className="px-5 py-2 text-gray-400">{p.agent ?? '—'}</td>
-                    <td className="px-5 py-2 text-gray-500">{p.notes ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t border-gray-800 bg-gray-950/40">
-                  <td className="px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                    Total Paid
-                  </td>
-                  <td className="px-5 py-2.5 text-right text-sm font-semibold tabular-nums text-white">
-                    {formatCurrency(totalPaid, symbol)}
-                  </td>
-                  <td colSpan={4} />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-          </>
-        )}
-      </section>
+        <PaymentHistory
+          customerId={customer.id}
+          customerName={[customer.first_name, customer.last_name].filter(Boolean).join(' ') || 'this customer'}
+          symbol={symbol}
+          totalLabel={formatCurrency(totalPaid, symbol)}
+          lastLabel={payments[0] ? formatCurrency(payments[0].amount, symbol) : null}
+          payments={payments.map((p) => ({
+            id: p.id,
+            ymd: instantToDateOnly(new Date(p.payment_date), settings.timezone),
+            date: formatInstant(p.payment_date, settings.timezone, { day: 'numeric', month: 'short', year: 'numeric' }),
+            amount: Number(p.amount ?? 0),
+            amountLabel: formatCurrency(p.amount, symbol),
+            months: p.months_paid ?? null,
+            type: p.payment_type ?? 'other',
+            agent: p.agent ?? null,
+            notes: p.notes ?? null,
+            fee:
+              Number(p.surcharge) > 0
+                ? 'card fee ' + formatCurrency(p.surcharge ?? 0, symbol) + ', charged ' + formatCurrency(p.charged ?? 0, symbol)
+                : null,
+          }))}
+        />
       ) : null}
       </TabPanel>
 

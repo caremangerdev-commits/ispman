@@ -1,9 +1,9 @@
 'use client'
 
-import { useActionState, useState } from 'react'
+import { useActionState, useEffect, useRef, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 import {
-  Activity, Cable, Eye, EyeOff, MapPin, Package, Pencil, Radio, Scale,
+  Activity, Cable, CalendarClock, ChevronDown, Eye, EyeOff, MapPin, Package, Pencil, Radio, Scale,
   Wallet, Wifi, X,
 } from 'lucide-react'
 
@@ -19,6 +19,7 @@ import { CorrectExpiryModal } from '@/components/customers/CorrectExpiryModal'
 import { ExpiryRuleRow } from '@/components/customers/ExpiryRuleRow'
 import { ExtendAccessModal } from '@/components/customers/ExtendAccessModal'
 import { CustomerDevices } from '@/components/customers/CustomerDevices'
+import { CustomerEquipment } from '@/components/customers/CustomerEquipment'
 import { CustomerTabBar, useCustomerTab } from '@/components/customers/CustomerTabs'
 import { DeleteCustomerButton } from '@/components/customers/DeleteCustomerButton'
 import { MacHolderLinks } from '@/components/customers/MacHolderLinks'
@@ -167,7 +168,8 @@ function TypeBadge({ type }: { type: CustomerType }) {
 }
 
 /** One of the four figures under the header, on every tab. */
-function Summary({ label, value, sub, tone, extra, actions }: {
+function Summary({ icon: Icon, label, value, sub, tone, extra, actions }: {
+  icon: React.ElementType
   label: string
   value: string
   sub?: string
@@ -176,12 +178,64 @@ function Summary({ label, value, sub, tone, extra, actions }: {
   actions?: React.ReactNode
 }) {
   return (
-    <div className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-3">
-      <p className="text-xs font-medium text-gray-500">{label}</p>
-      <p className={'mt-1 truncate text-xl font-semibold tabular-nums ' + (tone ?? 'text-white')}>{value}</p>
-      {sub ? <p className="truncate text-xs text-gray-500">{sub}</p> : null}
+    <div className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-gray-500">{label}</p>
+        <span className="rounded-md bg-gray-950 p-1.5 text-gray-500" aria-hidden><Icon className="h-4 w-4" /></span>
+      </div>
+      <p className={'truncate text-2xl font-semibold tabular-nums ' + (tone ?? 'text-white')}>{value}</p>
+      {sub ? <p className="mt-0.5 truncate text-xs text-gray-500">{sub}</p> : null}
       {extra ? <p className="truncate text-xs text-green-400">{extra}</p> : null}
       {actions ? <div className="mt-2 flex flex-wrap gap-1.5">{actions}</div> : null}
+    </div>
+  )
+}
+
+/**
+ * The rarely used, harder-to-undo actions, out of the row of buttons.
+ *
+ * THE PANEL STAYS MOUNTED WHILE CLOSED (hidden, not removed): each action
+ * opens its own confirmation, and that confirmation's state lives in the
+ * button inside this panel. Removing the panel would close the confirmation
+ * the moment it opened.
+ */
+function MoreMenu({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1 rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-semibold text-gray-300 transition hover:bg-gray-700"
+      >
+        More
+        <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+      </button>
+      <div
+        className={
+          (open ? 'flex' : 'hidden') +
+          ' absolute right-0 z-30 mt-1 min-w-[12rem] flex-col items-stretch gap-1.5 rounded-xl border border-gray-800 bg-gray-900 p-2 shadow-xl [&>*]:w-full [&_button]:w-full [&_button]:justify-start'
+        }
+      >
+        {children}
+      </div>
     </div>
   )
 }
@@ -570,6 +624,8 @@ export function CustomerDetail({
                 />
               ) : null}
 
+              {showCorrectExpiry || showDisconnect || mayDelete ? (
+                <MoreMenu>
               {/* The undo for Extend, and a separate button on purpose: it is
                   manager-only, needs a reason, and writes through a different
                   RADIUS path that is allowed to move an expiry back. */}
@@ -605,6 +661,8 @@ export function CustomerDetail({
                       : 'their tickets and their entire history'
                   }
                 />
+              ) : null}
+                </MoreMenu>
               ) : null}
             </>
           )}
@@ -660,10 +718,11 @@ export function CustomerDetail({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {money ? (
           <Summary
-            label="Balance"
+            icon={Wallet}
+            label="Account balance"
             value={fmtMoney(owed)}
             tone={owed > 0 ? 'text-amber-300' : owed < 0 ? 'text-green-400' : undefined}
-            sub={owed > 0 ? 'Outstanding' : owed < 0 ? 'In credit' : 'Nothing owed'}
+            sub={owed > 0 ? 'Outstanding' : owed < 0 ? 'In credit' : 'Account settled'}
             extra={credit > 0 ? fmtMoney(credit) + ' prepaid' : undefined}
             actions={
               // On the Balance card so they are on every tab, not only
@@ -687,16 +746,18 @@ export function CustomerDetail({
           />
         ) : null}
         <Summary
-          label={money ? 'Monthly rate' : 'Plan'}
+          icon={Package}
+          label={money ? 'Monthly subscription' : 'Plan'}
           value={money ? fmtMoney(Number(money.monthly_rate ?? 0)) : c.servicePlan?.name ?? 'No plan'}
           sub={
             c.servicePlan
-              ? c.servicePlan.speed_down_mbps + ' / ' + c.servicePlan.speed_up_mbps + ' Mbps' + (money ? ' · ' + c.servicePlan.name : '')
+              ? (money ? c.servicePlan.name + ' · ' : '') + c.servicePlan.speed_down_mbps + ' / ' + c.servicePlan.speed_up_mbps + ' Mbps'
               : 'No plan set'
           }
         />
         <Summary
-          label="Expiry"
+          icon={CalendarClock}
+          label="Service expiry"
           value={radius.expiryDate ? formatDateOnly(radius.expiryDate) : '—'}
           tone={networkDaysLeft !== null && networkDaysLeft < 0 ? 'text-red-400' : networkDaysLeft !== null && networkDaysLeft <= 3 ? 'text-amber-300' : undefined}
           sub={
@@ -706,13 +767,14 @@ export function CustomerDetail({
                 ? 'Expired ' + -networkDaysLeft + (networkDaysLeft === -1 ? ' day' : ' days') + ' ago'
                 : networkDaysLeft === 0
                   ? 'Expires today'
-                  : networkDaysLeft + (networkDaysLeft === 1 ? ' day' : ' days') + ' left'
+                  : networkDaysLeft + (networkDaysLeft === 1 ? ' day' : ' days') + ' remaining'
           }
         />
         {/* The connection, not the account: whether their equipment is
             logged in right now. Billing status is the badge in the header. */}
         <Summary
-          label="Network"
+          icon={Radio}
+          label="Network status"
           value={!radius.available ? '—' : radius.online ? 'Online' : 'Offline'}
           tone={!radius.available ? undefined : radius.online ? 'text-green-400' : 'text-red-400'}
           sub={
@@ -1139,10 +1201,13 @@ export function CustomerDetail({
 
       </div>
 
-      {/* ---------------- RADIUS / Authentication ---------------- */}
-      <div className={showNetwork ? '' : 'hidden'}>
+      {/* ---------------- RADIUS / Authentication ----------------
+          Network tab: the connection on the left (about 40%), the equipment
+          and its readings on the right (about 60%). Stacked on a phone. */}
+      <div className={'grid items-start gap-4 lg:grid-cols-5 ' + (showNetwork ? '' : 'hidden')}>
         {maySeeTech ? (
-          <Card title="Network Status" icon={Radio}>
+          <div className="min-w-0 lg:col-span-2">
+          <Card title="Connection" icon={Radio}>
             <ControlRow
               label="Authentication Type"
               editing={editing}
@@ -1324,7 +1389,11 @@ export function CustomerDetail({
               </div>
             ) : null}
           </Card>
+          </div>
         ) : null}
+        <div className={'min-w-0 ' + (maySeeTech ? 'lg:col-span-3' : 'lg:col-span-5')}>
+          <CustomerEquipment devices={devices ?? null} oltNames={Object.fromEntries(olts.map((o) => [o.id, o.name]))} />
+        </div>
       </div>
 
       {/* ---------------- Additional Services ---------------- */}

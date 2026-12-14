@@ -18,7 +18,7 @@ export function DeviceAvatar({
 }) {
   const p = equipmentPicture({ kind, brand, model, serial })
   if (!p) return null
-  const box = size === 'sm' ? 'h-10 w-14' : size === 'md' ? 'h-16 w-24' : 'h-32 w-full max-w-md'
+  const box = size === 'sm' ? 'h-10 w-14' : size === 'md' ? 'h-16 w-24' : 'h-40 w-full max-w-md'
   return (
     // eslint-disable-next-line @next/next/no-img-element -- fixed-size static artwork; next/image adds nothing here
     <img
