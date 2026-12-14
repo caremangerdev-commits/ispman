@@ -55,6 +55,12 @@ export type RadiusStatus = {
    * abandoned, so the card shows lastSeen beside it for the reader to judge.
    */
   online: boolean
+  /**
+   * The router closes each record as it opens it (one per DHCP lease), so
+   * whether they are on now cannot be told. Shown as "Last login", never
+   * as Offline.
+   */
+  onlineUnknown?: boolean
   bytesThisMonth: number | null
   sessionsThisMonth: number | null
   /** Framed-IP-Address of the newest session carrying one, or null. */

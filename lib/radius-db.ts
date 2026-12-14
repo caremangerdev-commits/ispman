@@ -503,6 +503,12 @@ export type RadiusUsage = {
   lastSeen: Date | null
   /** True while a session is open (acctstoptime IS NULL). */
   online: boolean
+  /**
+   * The newest record was closed the moment it opened (stop = start). Some
+   * routers write DHCP accounting that way, one closed record per lease, so
+   * whether the customer is still on cannot be told from radacct at all.
+   */
+  onlineUnknown: boolean
   /** in + out octets summed over the current calendar month. */
   bytesThisMonth: number
   sessionsThisMonth: number
@@ -542,6 +548,9 @@ export async function getRadiusUsage(identity: string): Promise<RadiusUsage> {
     radiusPool().execute(
       `SELECT MAX(acctstarttime)                                         AS last_start,
               MAX(CASE WHEN acctstoptime IS NULL THEN acctstarttime END) AS last_open_start,
+              MAX(CASE WHEN acctstoptime IS NOT NULL
+                        AND ABS(TIMESTAMPDIFF(SECOND, acctstarttime, acctstoptime)) <= 2
+                       THEN acctstarttime END)                           AS last_instant_start,
               MAX(GREATEST(acctstarttime,
                            COALESCE(acctstoptime, acctstarttime)))       AS last_seen_at,
               COALESCE(SUM(CASE WHEN acctstarttime >= DATE_FORMAT(NOW(), '%Y-%m-01')
@@ -557,6 +566,7 @@ export async function getRadiusUsage(identity: string): Promise<RadiusUsage> {
   const r = (rows as {
     last_start: Date | null
     last_open_start: Date | null
+    last_instant_start: Date | null
     last_seen_at: Date | null
     bytes_month: string | number
     sessions_month: string | number
@@ -567,6 +577,10 @@ export async function getRadiusUsage(identity: string): Promise<RadiusUsage> {
     online: Boolean(
       r?.last_open_start && r.last_start &&
       new Date(r.last_open_start).getTime() === new Date(r.last_start).getTime()
+    ),
+    onlineUnknown: Boolean(
+      r?.last_instant_start && r.last_start &&
+      new Date(r.last_instant_start).getTime() === new Date(r.last_start).getTime()
     ),
     // SUM() of a BIGINT comes back as a string from the driver.
     bytesThisMonth: Number(r?.bytes_month ?? 0),

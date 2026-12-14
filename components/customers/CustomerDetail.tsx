@@ -804,12 +804,15 @@ export function CustomerDetail({
         <Summary
           icon={Radio}
           label="Network status"
-          value={!radius.available ? '—' : radius.online ? 'Online' : 'Offline'}
-          tone={!radius.available ? undefined : radius.online ? 'text-green-400' : 'text-red-400'}
+          value={!radius.available ? '—' : radius.online ? 'Online' : radius.onlineUnknown ? 'Last login' : 'Offline'}
+          tone={!radius.available || radius.onlineUnknown ? undefined : radius.online ? 'text-green-400' : 'text-red-400'}
           sub={
             !radius.available
               ? 'Not available'
-              : radius.online
+              : radius.onlineUnknown && radius.lastSeen
+                ? formatInstant(radius.lastSeen, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) +
+                  ' (' + timeAgo(radius.lastSeen) + ')'
+                : radius.online
                 ? radius.ip ?? 'Connected now'
                 : radius.lastSeen
                   ? 'Last seen ' + timeAgo(radius.lastSeen)
@@ -1087,7 +1090,7 @@ export function CustomerDetail({
               {!ed('connection') && c.pppoeUsername ? <Field label="PPPoE username" value={c.pppoeUsername} mono /> : null}
 
               <Field
-                label="Last seen online"
+                label={radius.onlineUnknown ? 'Last login' : 'Last seen online'}
                 value={
                   radius.lastSeen ? (
                     <span className={radius.online ? 'text-green-400' : undefined}>
@@ -1099,6 +1102,14 @@ export function CustomerDetail({
                   )
                 }
               />
+              {radius.onlineUnknown ? (
+                <div className="px-4 py-2.5">
+                  <p className="text-[11px] leading-snug text-gray-500">
+                    Their router does not report when a customer goes offline, so ISPMan cannot tell whether
+                    they are online right now. Last login is the last time the router let them on.
+                  </p>
+                </div>
+              ) : null}
               {radius.ip ? (
                 <Field
                   label="IP address"

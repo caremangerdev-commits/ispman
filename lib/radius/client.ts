@@ -75,6 +75,7 @@ export async function getRadiusStatus(
       expiryDate: record.expiry ? localDateOnly(record.expiry) : null,
       lastSeen: usage.lastSeen,
       online: usage.online,
+      onlineUnknown: !usage.online && usage.onlineUnknown,
       bytesThisMonth: usage.bytesThisMonth,
       sessionsThisMonth: usage.sessionsThisMonth,
       ip,
