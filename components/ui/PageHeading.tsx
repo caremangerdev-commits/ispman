@@ -50,7 +50,8 @@ export function PageHeading({
   })()
 
   // The Network page has its own heading, "Network Overview".
-  if (pathname === '/dashboard/network') return null
+  // The customer record has its own header (owner, 14 Dec 2026).
+  if (pathname === '/dashboard/network' || /^\/dashboard\/customers\/\d+/.test(pathname ?? '')) return null
 
   return (
     // THREE LINES ON A DESK, ONE ON A PHONE.
