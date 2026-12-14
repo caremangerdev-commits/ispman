@@ -205,10 +205,21 @@ export async function syncPlanSpeeds(companyId: number): Promise<SyncResult> {
  * not answer fail the save, and does not hold the save up: it carries on in
  * the background and writes what it did to the log.
  */
-export async function syncPlanSpeedsQuietly(companyId: number, customerIds: number[]): Promise<void> {
+export async function syncPlanSpeedsQuietly(companyId: number, customerIds: number[], by: string | null = null): Promise<void> {
   // ONLY THE CUSTOMERS WHOSE PLAN CHANGED. Never a sweep of everyone: a queue
   // someone set by hand for a customer whose plan nobody touched stays as it is.
   if (customerIds.length === 0) return
+  // ON THE OLT too, for a customer whose ONU sits on one that can limit speed
+  // per ONU (ZTE): that is where companies such as Ezmze set speeds.
+  void (async () => {
+    try {
+      const { applyOltSpeeds } = await import('@/lib/olt/plan-speed-apply')
+      const r = await applyOltSpeeds(companyId, customerIds, by)
+      for (const f of r.failed) console.error('[plan-speeds] OLT speed not set for ' + f.name + ': ' + f.error)
+    } catch (err) {
+      console.error('[plan-speeds] OLT speeds failed for company', companyId, err instanceof Error ? err.message : err)
+    }
+  })()
   try {
     const routers = await speedRouters(companyId)
     if (routers.length === 0) return

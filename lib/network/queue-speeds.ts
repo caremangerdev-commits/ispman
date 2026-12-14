@@ -20,8 +20,8 @@ import { tenantClient } from '@/lib/supabase/tenant'
  * per address, "queue-177" with target 192.168.88.177/32, under a site queue
  * such as "Main". The customer's address comes from the router's own lease
  * for their MAC, and the queue is the one whose target is exactly that
- * address. Where an address has no queue, one is added beside the others,
- * under the same parent, named the same way, with the comment "ISPMan".
+ * address. NO QUEUE IS EVER ADDED: a router without one for the address
+ * (Ezmze's Wilton limits speed on the OLT instead) is left exactly as it is.
  *
  * WHAT IS NEVER TOUCHED. Customers without a plan, or whose plan has no speed;
  * queues for anything that is not a single address; dynamic queues; and every
@@ -37,7 +37,7 @@ export type QueueChange = {
   mac: string
   address: string
   queue: string | null
-  /** As RouterOS shows it, e.g. "15000000/15000000"; null for a queue to be added. */
+  /** As RouterOS shows it, e.g. "15000000/15000000". */
   now: string | null
   want: string
   downMbps: number
@@ -166,16 +166,6 @@ async function readRouter(s: RouterOsSession) {
   return { addressOf, byTarget, queues }
 }
 
-/** The parent most per-address queues sit under, so a new one joins them. */
-function usualParent(queues: Queue[]): string {
-  const count = new Map<string, number>()
-  for (const q of queues) {
-    if (!/\/32$/.test(q.target) && !/^\d+\.\d+\.\d+\.\d+$/.test(q.target)) continue
-    count.set(q.parent, (count.get(q.parent) ?? 0) + 1)
-  }
-  return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'none'
-}
-
 /**
  * Works out, and with `apply` makes, every queue change on one router.
  * `only` limits it to these MACs (the router's test setting) or customers.
@@ -192,12 +182,10 @@ export async function queueSpeeds(
   const onlyCustomers = new Set(opts.onlyCustomers ?? [])
 
   return withRouter(target(router), async (s) => {
-    const { addressOf, byTarget, queues } = await readRouter(s)
-    const parent = usualParent(queues)
+    const { addressOf, byTarget } = await readRouter(s)
     const changes: QueueChange[] = []
     let same = 0
     let noPlan = 0
-    const taken = new Set(queues.map((q) => q.name))
 
     for (const c of customers) {
       if (onlyMacs.size && !onlyMacs.has(c.mac)) continue
@@ -210,7 +198,8 @@ export async function queueSpeeds(
       }
       const want = maxLimitFor(c.down, c.up)
       const q = byTarget.get(address)
-      if (q && sameLimit(q.maxLimit, want)) {
+      if (!q) continue
+      if (sameLimit(q.maxLimit, want)) {
         same += 1
         continue
       }
@@ -230,23 +219,7 @@ export async function queueSpeeds(
     if (opts.apply) {
       for (const ch of changes) {
         const q = byTarget.get(ch.address)
-        if (q) {
-          await s.command('/queue/simple/set', '=.id=' + q.id, '=max-limit=' + ch.want)
-        } else {
-          let name = 'queue-' + ch.address.split('.').pop()
-          if (taken.has(name)) name = 'queue-' + ch.address
-          taken.add(name)
-          const words = [
-            '/queue/simple/add',
-            '=name=' + name,
-            '=target=' + ch.address + '/32',
-            '=max-limit=' + ch.want,
-            '=comment=ISPMan',
-          ]
-          if (parent !== 'none') words.push('=parent=' + parent)
-          await s.command(...words)
-          ch.queue = name
-        }
+        if (q) await s.command('/queue/simple/set', '=.id=' + q.id, '=max-limit=' + ch.want)
       }
     }
     return { router: router.name, changes, same, noPlan }

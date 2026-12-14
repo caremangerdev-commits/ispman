@@ -12,13 +12,14 @@ import { linkOnuToCustomer, linkOnusToCustomers, type OnuCustomer } from '@/lib/
 import { routerLoginFor } from '@/lib/data/router-logins'
 import { addOltForward, oltForwardPort, removeOltForward } from '@/lib/olt/forward'
 import { findOltsBehind, type FoundOlt } from '@/lib/olt/discover'
+import { missingProfiles, oltBusy, oltSpeedRows, type OltSpeedRow } from '@/lib/olt/plan-speed-apply'
 import { routersWithLogin } from '@/lib/data/router-usage'
 import {
   cleanOnuAuto, getSettingsUnlocked, setOnuAuto, setOnuDefaults, setSettingsUnlocked, setSignalLevels, type OnuAuto,
 } from '@/lib/data/olt-defaults'
 import { cleanLevels, type SignalLevels } from '@/lib/olt/signal-levels'
 import { oltFeatures, READ_ONLY_NOTE } from '@/lib/olt/features'
-import { onuSpeedSupport, planProfileNames } from '@/lib/olt/plan-speed'
+import { onuSpeedSupport } from '@/lib/olt/plan-speed'
 import { oltDriver } from '@/lib/olt'
 import type {
   LearnedSetup, OltAuthoriseResult, OltChangePlan, OltConfigChange, OltOnu, OltOnuAction, OltOnuDetail, OltPendingOnu, OnuServiceSetup,
@@ -1015,7 +1016,6 @@ function cleanChange(raw: OltConfigChange): OltConfigChange | null {
 }
 
 /** One change at a time on any one OLT: a second person waits rather than interleaving commands. */
-const oltBusy = new Set<number>()
 
 /**
  * The OLT, if this person may change its settings. `running` says whether
@@ -1483,16 +1483,7 @@ export async function readPortDistances(
  * See lib/olt/plan-speed.ts.
  * ------------------------------------------------------------------------- */
 
-export type OltPlanSpeedRow = {
-  customerId: number
-  name: string
-  onuId: string
-  plan: string
-  downMbps: number
-  upMbps: number
-  up: string
-  down: string
-}
+export type OltPlanSpeedRow = OltSpeedRow
 
 export type OltPlanSpeedsView =
   | {
@@ -1509,52 +1500,7 @@ export type OltPlanSpeedsView =
   | { ok: false; error: string }
 
 async function planSpeedRows(companyId: number, oltId: number) {
-  const db = tenantClient()
-  const { data: links } = await db
-    .from('customer_devices')
-    .select('onu_ref, customer_id, customers(first_name, last_name, service_plan_id, service_plans!customers_service_plan_id_fkey(name, speed_down_mbps, speed_up_mbps))')
-    .eq('company_id', companyId)
-    .eq('olt_id', oltId)
-    .eq('kind', 'onu')
-    .not('customer_id', 'is', null)
-  type L = {
-    onu_ref: string | null
-    customer_id: number
-    customers: {
-      first_name: string | null
-      last_name: string | null
-      service_plans: { name: string; speed_down_mbps: number; speed_up_mbps: number } | null
-    } | null
-  }
-  const rows: OltPlanSpeedRow[] = []
-  let noPlan = 0
-  for (const l of (links ?? []) as unknown as L[]) {
-    const p = l.customers?.service_plans
-    if (!l.onu_ref) continue
-    if (!p || !(p.speed_down_mbps > 0) || !(p.speed_up_mbps > 0)) { noPlan += 1; continue }
-    const names = planProfileNames(p.speed_down_mbps, p.speed_up_mbps)
-    rows.push({
-      customerId: l.customer_id,
-      name: [l.customers?.first_name, l.customers?.last_name].filter(Boolean).join(' ').trim() || 'Customer',
-      onuId: l.onu_ref,
-      plan: p.name,
-      downMbps: p.speed_down_mbps,
-      upMbps: p.speed_up_mbps,
-      up: names.up,
-      down: names.down,
-    })
-  }
-  return { rows, noPlan }
-}
-
-function missingProfiles(rows: OltPlanSpeedRow[], have: { name: string; direction: 'up' | 'down' }[]) {
-  const got = new Set(have.map((p) => p.direction + ':' + p.name))
-  const out = new Map<string, { direction: 'up' | 'down'; name: string; mbps: number }>()
-  for (const r of rows) {
-    if (!got.has('up:' + r.up)) out.set('up:' + r.up, { direction: 'up', name: r.up, mbps: r.upMbps })
-    if (!got.has('down:' + r.down)) out.set('down:' + r.down, { direction: 'down', name: r.down, mbps: r.downMbps })
-  }
-  return [...out.values()]
+  return oltSpeedRows(companyId, oltId)
 }
 
 export async function loadOltPlanSpeeds(oltId: number): Promise<OltPlanSpeedsView> {
