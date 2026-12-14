@@ -362,6 +362,10 @@ export async function createCustomer(
   const newId = (data as { id: number } | null)?.id ?? null
   const fullName = first_name + ' ' + last_name
 
+  // A new customer already online (added after the install) gets their plan
+  // speed on the router at once.
+  if (newId && row.service_plan_id) await syncPlanSpeedsQuietly(company.id, [newId])
+
   // Attach any add-ons ticked on the form. A failure here is reported but the
   // customer is already created, so it must not roll the whole thing back.
   if (caps.catalog && newId) {
@@ -594,9 +598,12 @@ export async function updateCustomer(
     actor: profile.email,
   })
 
-  // A new plan (or MAC) changes this customer's queue on a switched-on router,
-  // straight away.
-  await syncPlanSpeedsQuietly(company.id, [id])
+  // A new plan (or MAC) changes this customer's queue on the router straight
+  // away. Any other edit leaves their speed alone.
+  const before = (beforeRow ?? {}) as unknown as { service_plan_id?: number | null }
+  const planChanged = 'service_plan_id' in patch && (patch.service_plan_id ?? null) !== (before.service_plan_id ?? null)
+  const macChanged = 'mac_address' in patch && (patch.mac_address ?? null) !== macBefore
+  if (planChanged || macChanged) await syncPlanSpeedsQuietly(company.id, [id])
 
   revalidatePath('/dashboard/customers/' + id)
   revalidatePath('/dashboard/customers')

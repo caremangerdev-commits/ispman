@@ -80,7 +80,11 @@ export async function saveServicePlan(
 
   if (error) return { ok: false, error: friendly(error, 'plan') }
 
-  await syncPlanSpeedsQuietly(company.id)
+  // A plan's new speed reaches everyone on it, at once.
+  if (id) {
+    const { data: on } = await db.from('customers').select('id').eq('company_id', company.id).eq('service_plan_id', id).limit(5000)
+    await syncPlanSpeedsQuietly(company.id, ((on ?? []) as { id: number }[]).map((c) => c.id))
+  }
   revalidatePath('/dashboard/settings/service-plans')
   return { ok: true }
 }
@@ -93,8 +97,6 @@ export async function toggleServicePlan(formData: FormData) {
   const next = str(formData, 'status') === 'active' ? 'inactive' : 'active'
   const db = tenantClient()
   await db.from('service_plans').update({ status: next }).eq('company_id', company.id).eq('id', id)
-
-  await syncPlanSpeedsQuietly(company.id)
   revalidatePath('/dashboard/settings/service-plans')
 }
 
@@ -119,8 +121,6 @@ export async function deleteServicePlan(formData: FormData) {
     .eq('id', id)
 
   if (error) throw new Error('Could not delete plan: ' + error.message)
-
-  await syncPlanSpeedsQuietly(company.id)
   revalidatePath('/dashboard/settings/service-plans')
   revalidatePath('/dashboard/customers')
 }

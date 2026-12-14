@@ -48,13 +48,16 @@ export type SpeedRouter = { tunnelId: number; name: string; nas: string; only: s
 const macList = (s: string | null | undefined) =>
   (s ?? '').split(',').map((x) => x.trim()).filter(Boolean).map(normaliseUsername)
 
-/** This company's routers switched on. Empty if the columns are not there yet. */
+/**
+ * This company's routers that ISPMan can log in to. Every one of them follows
+ * plan changes: there is no switch (owner, 13 Dec 2026).
+ */
 export async function speedRouters(companyId: number): Promise<SpeedRouter[]> {
   const { data, error } = await tenantClient()
     .from('router_tunnels')
     .select('id, name, tunnel_ip, plan_speeds_only')
     .eq('company_id', companyId)
-    .eq('plan_speeds', true)
+    .not('api_secret', 'is', null)
     .is('revoked_at', null)
   if (error || !data) return []
   return (data as { id: number; name: string; tunnel_ip: string; plan_speeds_only: string | null }[]).map((r) => ({
@@ -202,7 +205,10 @@ export async function syncPlanSpeeds(companyId: number): Promise<SyncResult> {
  * not answer fail the save, and does not hold the save up: it carries on in
  * the background and writes what it did to the log.
  */
-export async function syncPlanSpeedsQuietly(companyId: number, customerIds?: number[]): Promise<void> {
+export async function syncPlanSpeedsQuietly(companyId: number, customerIds: number[]): Promise<void> {
+  // ONLY THE CUSTOMERS WHOSE PLAN CHANGED. Never a sweep of everyone: a queue
+  // someone set by hand for a customer whose plan nobody touched stays as it is.
+  if (customerIds.length === 0) return
   try {
     const routers = await speedRouters(companyId)
     if (routers.length === 0) return
@@ -212,7 +218,6 @@ export async function syncPlanSpeedsQuietly(companyId: number, customerIds?: num
         try {
           const done = await queueSpeeds(companyId, r.tunnelId, {
             apply: true,
-            onlyMacs: r.only,
             onlyCustomers: customerIds,
           })
           if (done.changes.length) {
