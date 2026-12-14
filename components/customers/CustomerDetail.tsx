@@ -1224,7 +1224,7 @@ export function CustomerDetail({
 
       {/* While a card is open, its Save stays in reach however far down the page is scrolled. */}
       {section ? (
-        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-500/40 bg-gray-900 px-4 py-2.5 shadow-lg">
+        <div className="fixed bottom-4 right-4 z-40 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-4 rounded-xl border border-blue-500/40 bg-gray-900 px-4 py-2.5 shadow-2xl sm:right-6">
           <p className="text-sm text-gray-300">
             Editing <span className="font-semibold text-white">{SECTION_LABEL[section]}</span>
             <span className="ml-2 text-xs text-gray-500">{dirty ? 'Unsaved changes' : 'No changes yet'}</span>

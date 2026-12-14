@@ -74,9 +74,13 @@ function RxScale({ dbm }: { dbm: number | null }) {
           style={{ left: pos(dbm) + '%' }}
         />
       </div>
-      <p className="flex max-w-sm justify-between text-[10px] text-gray-500">
-        <span>-32</span><span>-27 drops</span><span>-25</span><span>-8 dBm</span>
+      <p className="relative h-3 max-w-sm text-[10px] text-gray-500">
+        <span className="absolute left-0">-32</span>
+        <span className="absolute -translate-x-1/2" style={{ left: pos(-27) + '%' }}>-27</span>
+        <span className="absolute translate-x-1" style={{ left: pos(-25) + '%' }}>-25</span>
+        <span className="absolute right-0">-8 dBm</span>
       </p>
+      <p className="mt-1 text-[10px] text-gray-500">Below -27 dBm the connection drops; -25 to -27 is weak.</p>
     </div>
   )
 }
