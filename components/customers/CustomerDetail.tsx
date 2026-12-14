@@ -167,13 +167,21 @@ function TypeBadge({ type }: { type: CustomerType }) {
 }
 
 /** One of the four figures under the header, on every tab. */
-function Summary({ label, value, sub, tone, extra }: { label: string; value: string; sub?: string; tone?: string; extra?: string }) {
+function Summary({ label, value, sub, tone, extra, actions }: {
+  label: string
+  value: string
+  sub?: string
+  tone?: string
+  extra?: string
+  actions?: React.ReactNode
+}) {
   return (
     <div className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-3">
       <p className="text-xs font-medium text-gray-500">{label}</p>
       <p className={'mt-1 truncate text-xl font-semibold tabular-nums ' + (tone ?? 'text-white')}>{value}</p>
       {sub ? <p className="truncate text-xs text-gray-500">{sub}</p> : null}
       {extra ? <p className="truncate text-xs text-green-400">{extra}</p> : null}
+      {actions ? <div className="mt-2 flex flex-wrap gap-1.5">{actions}</div> : null}
     </div>
   )
 }
@@ -657,6 +665,25 @@ export function CustomerDetail({
             tone={owed > 0 ? 'text-amber-300' : owed < 0 ? 'text-green-400' : undefined}
             sub={owed > 0 ? 'Outstanding' : owed < 0 ? 'In credit' : 'Nothing owed'}
             extra={credit > 0 ? fmtMoney(credit) + ' prepaid' : undefined}
+            actions={
+              // On the Balance card so they are on every tab, not only
+              // inside the Billing Information card on Overview.
+              showAdjustBalance && !editing ? (
+                <>
+                  <AdjustBalanceModal
+                    customerId={c.id}
+                    customerName={name}
+                    currentBalance={owed}
+                    monthlyCharge={Number(money?.monthly_rate ?? 0)}
+                  />
+                  <AddCreditModal
+                    customerId={c.id}
+                    customerName={name}
+                    monthlyCharge={Number(money?.monthly_rate ?? 0)}
+                  />
+                </>
+              ) : null
+            }
           />
         ) : null}
         <Summary
@@ -997,21 +1024,6 @@ export function CustomerDetail({
                   </span>
                 ) : null}
 
-                {showAdjustBalance && !editing ? (
-                  <span className="flex basis-full flex-wrap justify-end gap-2">
-                    <AdjustBalanceModal
-                      customerId={c.id}
-                      customerName={name}
-                      currentBalance={owed}
-                      monthlyCharge={Number(money?.monthly_rate ?? 0)}
-                    />
-                    <AddCreditModal
-                      customerId={c.id}
-                      customerName={name}
-                      monthlyCharge={Number(money?.monthly_rate ?? 0)}
-                    />
-                  </span>
-                ) : null}
               </span>
             }
           />
