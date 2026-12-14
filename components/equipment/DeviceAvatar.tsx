@@ -7,15 +7,16 @@ import { equipmentPicture } from '@/lib/equipment/pictures'
  * never on the picture: the picture's lights are drawn, not read.
  */
 export function DeviceAvatar({
-  kind, brand, model, size = 'md', className = '',
+  kind, brand, model, serial, size = 'md', className = '',
 }: {
   kind: string
   brand?: string | null
   model?: string | null
+  serial?: string | null
   size?: 'sm' | 'md' | 'lg'
   className?: string
 }) {
-  const p = equipmentPicture({ kind, brand, model })
+  const p = equipmentPicture({ kind, brand, model, serial })
   if (!p) return null
   const box = size === 'sm' ? 'h-10 w-14' : size === 'md' ? 'h-16 w-24' : 'h-32 w-full max-w-md'
   return (

@@ -109,14 +109,60 @@ const pic = (e: Entry): EquipmentPicture => ({
 })
 
 /**
- * The picture for a device, or null when the owner has not supplied one for
- * its model. NO DRAWN STAND-INS (owner, 14 Dec 2026): a device is shown with
- * one of the supplied pictures or with none.
+ * WHEN THE MODEL IS NOT KNOWN, THE MAKE IS (owner, 14 Dec 2026: every device
+ * gets one of the supplied pictures). An OLT that registers an ONU under a
+ * generic profile reports its model as "GENERIC", but the serial number still
+ * names the maker: HWTC is Huawei, ZTEG is ZTE. Such a device is shown with
+ * its maker's most common model, labelled with the maker only ("Huawei ONU"),
+ * so the picture never claims a model nobody read.
  */
-export function equipmentPicture(d: { kind: string; brand?: string | null; model?: string | null }): EquipmentPicture | null {
+const SERIAL_MAKER: [RegExp, string][] = [
+  [/^HWTC/i, 'huawei'],
+  [/^ZTEG/i, 'zte'],
+  [/^(VSOL|GPON)/i, 'vsol'],
+  [/^(CDTC|CDAT|HSGQ)/i, 'cdata'],
+]
+
+const MAKER_ONU: Record<string, { file: string; label: string }> = {
+  huawei: { file: 'huawei-onu-hg8546m', label: 'Huawei ONU' },
+  zte: { file: 'zte-onu-f663', label: 'ZTE ONU' },
+  vsol: { file: 'vsol-onu-v2801sg', label: 'V-SOL ONU' },
+  cdata: { file: 'cdata-onu-fd511g-fa10', label: 'C-Data ONU' },
+  any: { file: 'zte-onu-f622', label: 'ONU' },
+}
+
+const MAKER_RADIO: Record<string, { file: string; label: string }> = {
+  ubiquiti: { file: 'ubiquiti-lbe-5ac-gen2', label: 'Ubiquiti radio' },
+  mimosa: { file: 'mimosa-c5x', label: 'Mimosa radio' },
+  any: { file: 'ubiquiti-lbe-5ac-gen2', label: 'Customer radio' },
+}
+
+const asPic = (x: { file: string; label: string }): EquipmentPicture => ({
+  src: '/equipment/' + x.file + '.webp',
+  small: '/equipment/' + x.file + '-sm.webp',
+  label: x.label,
+})
+
+/** The picture for a device: its model's, else its maker's. */
+export function equipmentPicture(d: {
+  kind: string
+  brand?: string | null
+  model?: string | null
+  serial?: string | null
+}): EquipmentPicture | null {
   const model = (d.model ?? '').trim()
-  if (!model) return null
-  const list = d.kind === 'onu' || d.kind === 'ont' ? ONUS : d.kind === 'olt' ? OLTS : RADIOS
-  const e = find(list, model)
-  return e ? pic(e) : null
+  const onu = d.kind === 'onu' || d.kind === 'ont'
+  const list = onu ? ONUS : d.kind === 'olt' ? OLTS : RADIOS
+  const e = model && model.toUpperCase() !== 'GENERIC' ? find(list, model) : null
+  if (e) return pic(e)
+  if (d.kind === 'olt') return null
+  const brand = (d.brand ?? '').toLowerCase()
+  if (onu) {
+    const maker =
+      SERIAL_MAKER.find(([re]) => re.test(d.serial ?? ''))?.[1] ??
+      (/huawei/.test(brand) ? 'huawei' : /zte/.test(brand) ? 'zte' : /v-?sol/.test(brand) ? 'vsol' : /c-?data/.test(brand) ? 'cdata' : 'any')
+    return asPic(MAKER_ONU[maker])
+  }
+  const maker = /mimosa/.test(brand) ? 'mimosa' : /ubiquiti|ubnt/.test(brand) ? 'ubiquiti' : 'any'
+  return asPic(MAKER_RADIO[maker])
 }

@@ -66,7 +66,7 @@ export function CustomerEquipment({
               <li key={d.id} className={'flex gap-4 px-4 ' + (compact ? 'items-center py-3' : 'flex-col py-4 sm:flex-row sm:items-start')}>
                 {p ? (
                   <div className={compact ? '' : 'flex justify-center rounded-lg bg-gray-950 p-3 sm:w-72'}>
-                    <DeviceAvatar kind={d.kind} brand={d.brand} model={d.model} size={compact ? 'md' : 'lg'} />
+                    <DeviceAvatar kind={d.kind} brand={d.brand} model={d.model} serial={d.serial} size={compact ? 'md' : 'lg'} />
                   </div>
                 ) : null}
                 <div className="min-w-0 flex-1">
@@ -123,7 +123,11 @@ export function CustomerEquipment({
                     <p className="mt-1 text-xs text-gray-500">Light <Rx dbm={d.live.rx} /></p>
                   ) : null}
                   {!compact && p ? (
-                    <p className="mt-3 text-[11px] text-gray-500">Picture is an illustration of the model; port positions may differ.</p>
+                    <p className="mt-3 text-[11px] text-gray-500">
+                      {d.model && d.model.toUpperCase() !== 'GENERIC' && p.label.includes(d.model.replace(/^ZTE-/i, ''))
+                        ? 'Picture is an illustration of the model; port positions may differ.'
+                        : 'The exact model is not known, so this is a typical ' + p.label + '.'}
+                    </p>
                   ) : null}
                 </div>
               </li>
