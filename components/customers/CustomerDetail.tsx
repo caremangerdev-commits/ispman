@@ -595,25 +595,10 @@ export function CustomerDetail({
   )
 
   return (
-    <form
-      key={formKey}
-      action={formAction}
-      className="space-y-4"
-      onChange={() => section && setDirty(true)}
-      onClickCapture={(e) => {
-        // A button inside the card being edited (expiry mode, GPS capture, a
-        // price answer) changes the record without a change event.
-        const t = e.target as HTMLElement
-        const btn = t.closest('button')
-        if (section && btn && btn.type === 'button' && btn.closest('[data-editing]') && !/^(Cancel)$/.test(btn.textContent?.trim() ?? '')) {
-          setDirty(true)
-        }
-      }}
-    >
+    <div className="space-y-4">
+      {/* The header's network actions (Reconnect, Disconnect) post this id. */}
+      <form className="space-y-4">
       <input type="hidden" name="id" value={c.id} />
-      {/* Only the open card's fields are in the form; the save leaves the rest alone. */}
-      <input type="hidden" name="partial" value="1" />
-      {section === 'services' ? <input type="hidden" name="addons_section" value="1" /> : null}
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
@@ -760,6 +745,8 @@ export function CustomerDetail({
         </div>
       ) : null}
 
+      </form>
+
       {/* ---------------- The four figures, on every tab ---------------- */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {money ? (
@@ -832,6 +819,29 @@ export function CustomerDetail({
       </div>
 
       <CustomerTabBar hide={money ? [] : ['billing']} />
+
+      {/* THE EDIT FORM. The balance buttons above sit outside it: their pop-ups
+          carry forms of their own, which must not live inside this one. */}
+    <form
+      key={formKey}
+      action={formAction}
+      className="space-y-4"
+      onChange={() => section && setDirty(true)}
+      onClickCapture={(e) => {
+        // A button inside the card being edited (expiry mode, GPS capture, a
+        // price answer) changes the record without a change event.
+        const t = e.target as HTMLElement
+        const btn = t.closest('button')
+        if (section && btn && btn.type === 'button' && btn.closest('[data-editing]') && !/^(Cancel)$/.test(btn.textContent?.trim() ?? '')) {
+          setDirty(true)
+        }
+      }}
+    >
+      <input type="hidden" name="id" value={c.id} />
+      {/* Only the open card's fields are in the form; the save leaves the rest alone. */}
+      <input type="hidden" name="partial" value="1" />
+      {section === 'services' ? <input type="hidden" name="addons_section" value="1" /> : null}
+
 
       <div
         className={
@@ -1243,6 +1253,7 @@ export function CustomerDetail({
         </div>
       ) : null}
     </form>
+    </div>
   )
 
   /** The full billing card: on the Billing tab (or Overview for a role without money). */
