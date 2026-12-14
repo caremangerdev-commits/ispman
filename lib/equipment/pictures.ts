@@ -36,6 +36,7 @@ const ONUS: Entry[] = [
   { key: 'HG8040H', file: 'huawei-onu-hg8040h', label: 'Huawei HG8040H' },
   { key: 'HG8245H5', file: 'huawei-onu-hg8245h5', label: 'Huawei HG8245H5' },
   { key: 'HG8245H', file: 'huawei-onu-hg8245h', label: 'Huawei HG8245H', aliases: ['HG8245A', 'HG8245Q'] },
+  { key: 'HG8245W5', file: 'huawei-onu-hg8245w5', label: 'Huawei HG8245W5' },
   { key: 'HG8546M', file: 'huawei-onu-hg8546m', label: 'Huawei HG8546M' },
   { key: 'EG8010HV6', file: 'huawei-onu-eg8010hv6-10', label: 'Huawei EG8010Hv6' },
   { key: 'EG8145V5', file: 'huawei-onu-eg8145v5', label: 'Huawei EG8145V5' },
@@ -43,6 +44,8 @@ const ONUS: Entry[] = [
   { key: 'EG8145X7', file: 'huawei-onu-eg8145x7-10', label: 'Huawei EG8145X7' },
   // ZTE
   { key: 'F601', file: 'zte-onu-f601', label: 'ZTE F601' },
+  { key: 'F622', file: 'zte-onu-f622', label: 'ZTE F622' },
+  { key: 'F663', file: 'zte-onu-f663', label: 'ZTE F663' },
   { key: 'F6600P', file: 'zte-onu-f6600p', label: 'ZTE F6600P' },
   { key: 'F660', file: 'zte-onu-f660', label: 'ZTE F660' },
   { key: 'F670L', file: 'zte-onu-f670l', label: 'ZTE F670L' },
