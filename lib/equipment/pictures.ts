@@ -74,10 +74,12 @@ const ONUS: Entry[] = [
 ]
 
 const RADIOS: Entry[] = [
-  { key: 'LBE5ACGEN2', file: 'ubiquiti-lbe-5ac-gen2', label: 'LiteBeam 5AC Gen2', aliases: ['LITEBEAM5ACGEN2', 'LITEBEAMAC'] },
-  { key: 'NBE5ACGEN2', file: 'ubiquiti-nbe-5ac-gen2', label: 'NanoBeam 5AC Gen2', aliases: ['NANOBEAM5ACGEN2'] },
-  { key: 'PBE5ACGEN2', file: 'ubiquiti-pbe-5ac-gen2', label: 'PowerBeam 5AC Gen2', aliases: ['POWERBEAM5ACGEN2'] },
-  { key: 'RP5ACGEN2', file: 'ubiquiti-rp-5ac-gen2', label: 'Rocket Prism 5AC Gen2', aliases: ['ROCKETPRISM5ACGEN2', 'ROCKETPRISM5AC'] },
+  // Each family's picture also stands in for its other generations (a PowerBeam
+  // M5 looks like a PowerBeam 5AC from the street); the card names the real model.
+  { key: 'LBE5ACGEN2', file: 'ubiquiti-lbe-5ac-gen2', label: 'LiteBeam 5AC Gen2', aliases: ['LITEBEAM', 'LBE'] },
+  { key: 'NBE5ACGEN2', file: 'ubiquiti-nbe-5ac-gen2', label: 'NanoBeam 5AC Gen2', aliases: ['NANOBEAM', 'NBE'] },
+  { key: 'PBE5ACGEN2', file: 'ubiquiti-pbe-5ac-gen2', label: 'PowerBeam 5AC Gen2', aliases: ['POWERBEAM', 'PBE'] },
+  { key: 'RP5ACGEN2', file: 'ubiquiti-rp-5ac-gen2', label: 'Rocket Prism 5AC Gen2', aliases: ['ROCKETPRISM', 'ROCKET'] },
   { key: 'B5C', file: 'mimosa-b5c', label: 'Mimosa B5c' },
   { key: 'C5X', file: 'mimosa-c5x', label: 'Mimosa C5x' },
 ]

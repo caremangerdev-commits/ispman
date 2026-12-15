@@ -104,13 +104,14 @@ function run(login: RadioLogin, script: string, timeoutMs = 25_000): Promise<str
   })
 }
 
-export type RadioLook = { firmware: string | null; snmp: Record<string, string>; airos: boolean }
+export type RadioLook = { firmware: string | null; snmp: Record<string, string>; airos: boolean; model?: string | null }
 
 /** Logs in and looks. Changes nothing. */
 export async function checkRadio(login: RadioLogin): Promise<RadioLook> {
   const out = await run(
     login,
-    'echo ISPMAN_V; cat /etc/version 2>/dev/null; echo; echo ISPMAN_S; grep "^snmp\\." /tmp/system.cfg 2>/dev/null; ' +
+    'echo ISPMAN_B; grep "^board.name=" /etc/board.info 2>/dev/null; ' +
+      'echo ISPMAN_V; cat /etc/version 2>/dev/null; echo; echo ISPMAN_S; grep "^snmp\\." /tmp/system.cfg 2>/dev/null; ' +
       'which cfgmtd >/dev/null 2>&1 && echo ISPMAN_CFGMTD; echo ISPMAN_END'
   )
   const v = /ISPMAN_V\s*([^\n]*)/.exec(out)?.[1]?.trim()
@@ -121,7 +122,9 @@ export async function checkRadio(login: RadioLogin): Promise<RadioLook> {
     const m = /^snmp\.([a-z_.]+)=(.*)$/.exec(line.trim())
     if (m) snmp[m[1]] = m[2]
   }
-  return { firmware: version, snmp, airos: 'status' in snmp && out.includes('ISPMAN_CFGMTD') }
+  // The radio's own model name, e.g. "LiteBeam 5AC Gen2", from /etc/board.info.
+  const b = /board\.name=([^\n]+)/.exec(out.split('ISPMAN_V')[0] ?? '')?.[1]?.trim()
+  return { firmware: version, snmp, airos: 'status' in snmp && out.includes('ISPMAN_CFGMTD'), model: b || null }
 }
 
 /** Letters, digits and a few marks: nothing a shell or system.cfg reads specially. */
@@ -134,7 +137,7 @@ export function cleanCommunity(raw: string): string | null {
   return /^[A-Za-z0-9_.-]{4,32}$/.test(v) ? v : null
 }
 
-export type EnableResult = { applied: boolean; firmware: string | null }
+export type EnableResult = { applied: boolean; firmware: string | null; model?: string | null }
 
 export async function enableSnmp(
   login: RadioLogin,
@@ -171,5 +174,5 @@ export async function enableSnmp(
   if (!out.includes('ISPMAN_SAVED')) {
     throw new RadioError('failed', 'The radio would not save the settings. Nothing was changed.')
   }
-  return { applied: out.includes('ISPMAN_APPLYING'), firmware: look.firmware }
+  return { applied: out.includes('ISPMAN_APPLYING'), firmware: look.firmware, model: look.model ?? null }
 }

@@ -368,6 +368,7 @@ export async function checkOneRadio(companyId: number, deviceId: number): Promis
     if (!look.airos) {
       return { outcome: 'not_airos', message: 'Logged in, but this is not an airOS radio. ISPMan will leave it alone.', look }
     }
+    await saveModel(companyId, deviceId, look.model)
     const on = look.snmp.status === 'enabled'
     return {
       outcome: 'checked',
@@ -424,6 +425,7 @@ export async function enableOneRadio(companyId: number, deviceId: number): Promi
       )
     }
     const { value: res, login, router, port } = done
+    await saveModel(companyId, d.id, res.model)
     const how = web ? ' through its web page (SSH is off)' : ''
     if (!res.applied) {
       step = { outcome: 'done', message: 'Saved' + how + via(login) + '. This radio applies it when it next restarts.' }
@@ -834,4 +836,15 @@ export async function customerSignal(companyId: number, customerId: number): Pro
   const hit = reads.find((r) => r !== null)
   if (!hit) return { ok: false, reason: 'not_found', checked: list.length }
   return { ok: true, ap: { id: hit.ap.id, name: hit.ap.name }, station: hit.st }
+}
+
+/**
+ * The model the radio reported about itself when ISPMan signed in. Kept over
+ * whatever discovery guessed: the router's neighbour list rarely names a
+ * Ubiquiti model, and the radio's own board file is exact.
+ */
+async function saveModel(companyId: number, deviceId: number, model: string | null | undefined): Promise<void> {
+  const m = (model ?? '').trim().slice(0, 80)
+  if (!m) return
+  await tenantClient().from('network_devices').update({ model: m }).eq('company_id', companyId).eq('id', deviceId)
 }

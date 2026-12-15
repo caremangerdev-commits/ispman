@@ -107,7 +107,11 @@ function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?
   const saved: Reading | null = d.live ? { online: d.live.online, rx: d.live.rx, at: Date.parse(d.live.readAt) } : null
   const r = fresh ?? saved
   const p = equipmentPicture(d)
-  const title = p ? p.label : [d.brand, d.model && d.model !== 'GENERIC' ? d.model : null].filter(Boolean).join(' ') || KIND[d.kind] || 'Device'
+  // The device's own model when known; the picture's name only when it is not.
+  const realModel = d.model && d.model.toUpperCase() !== 'GENERIC' ? d.model : null
+  const title = realModel
+    ? (d.brand && !realModel.toLowerCase().includes(d.brand.toLowerCase()) && d.kind !== 'onu' ? d.brand + ' ' : '') + realModel.replace(/^ZTE-/i, 'ZTE ')
+    : p ? p.label : KIND[d.kind] || 'Device'
   const ref = splitRef(d.onuRef)
 
   if (compact) {
@@ -195,9 +199,11 @@ function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?
 
           {p ? (
             <p className="mt-3 text-[11px] text-gray-500">
-              {d.model && d.model.toUpperCase() !== 'GENERIC' && p.label.includes(d.model.replace(/^ZTE-/i, ''))
-                ? 'Picture is an illustration of the model; port positions may differ.'
-                : 'The exact model is not known, so this is a typical ' + p.label + '.'}
+              {!realModel
+                ? 'The exact model is not known, so this is a typical ' + p.label + '.'
+                : p.label.toLowerCase().replace(/\s/g, '').includes(realModel.replace(/^ZTE-/i, '').toLowerCase().replace(/\s/g, ''))
+                  ? 'Picture is an illustration of the model; port positions may differ.'
+                  : 'Picture shows a ' + p.label + ', the nearest model ISPMan has a picture of.'}
             </p>
           ) : null}
         </div>
