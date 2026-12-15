@@ -6,6 +6,7 @@ import { Server } from 'lucide-react'
 
 import { TabLink } from '@/components/customers/CustomerTabs'
 import { OnuRefresh } from '@/components/customers/OnuRefresh'
+import { RadioSignal } from '@/components/customers/RadioSignal'
 import { DeviceAvatar } from '@/components/equipment/DeviceAvatar'
 import { SignalHistory } from '@/components/network/SignalHistory'
 import type { CustomerDevice } from '@/lib/data/customer-devices'
@@ -101,7 +102,7 @@ function Fact({ label, children, mono }: { label: string; children: React.ReactN
   )
 }
 
-function Item({ d, compact, oltName }: { d: CustomerDevice; compact?: boolean; oltName?: string }) {
+function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?: boolean; oltName?: string; customerId?: number }) {
   const [fresh, setFresh] = useState<Reading | null>(null)
   const saved: Reading | null = d.live ? { online: d.live.online, rx: d.live.rx, at: Date.parse(d.live.readAt) } : null
   const r = fresh ?? saved
@@ -169,6 +170,8 @@ function Item({ d, compact, oltName }: { d: CustomerDevice; compact?: boolean; o
             </div>
           ) : null}
 
+          {d.kind === 'cpe' && customerId ? <RadioSignal customerId={customerId} /> : null}
+
           {d.kind === 'onu' && d.oltId ? (
             <dl className="mt-4 grid grid-cols-3 gap-x-4 gap-y-2 rounded-lg bg-gray-950/60 px-3 py-2.5">
               <Fact label="Serving OLT">
@@ -205,9 +208,11 @@ function Item({ d, compact, oltName }: { d: CustomerDevice; compact?: boolean; o
 }
 
 export function CustomerEquipment({
-  devices, compact, oltNames,
+  devices, compact, oltNames, customerId,
 }: {
   devices: CustomerDevice[] | null
+  /** The customer, for reading their radio's signal on the full card. */
+  customerId?: number
   compact?: boolean
   oltNames?: Record<number, string>
 }) {
@@ -225,7 +230,7 @@ export function CustomerEquipment({
       ) : (
         <ul className="divide-y divide-gray-800">
           {list.map((d) => (
-            <Item key={d.id} d={d} compact={compact} oltName={d.oltId ? oltNames?.[d.oltId] : undefined} />
+            <Item key={d.id} d={d} compact={compact} customerId={customerId} oltName={d.oltId ? oltNames?.[d.oltId] : undefined} />
           ))}
         </ul>
       )}

@@ -757,3 +757,81 @@ export async function apView(companyId: number, deviceId: number): Promise<ApVie
     pictures: await picturesFor(companyId, [model ?? '', ...radios.map((r) => r.model ?? '')]),
   }
 }
+
+/* ----------------------------------------------------------------------------
+ * A customer's radio, as their access point hears it
+ *
+ * THE ACCESS POINT IS ASKED, NOT THE CUSTOMER'S RADIO. Customer radios rarely
+ * have SNMP on; the access points the operator turned it on for list every
+ * connected radio with its signal, noise, CCQ, rates and distance. So every
+ * such access point of the company is read at once and the customer's radio is
+ * picked out by its IP, or by a MAC within three of one on record (a radio's
+ * wireless and wired ports are numbered side by side).
+ * ------------------------------------------------------------------------- */
+
+export type CustomerSignal =
+  | {
+      ok: true
+      ap: { id: number; name: string }
+      station: Station
+    }
+  | { ok: false; reason: 'no_radio' | 'no_snmp' | 'not_found' | 'error'; error?: string; checked?: number }
+
+export async function customerSignal(companyId: number, customerId: number): Promise<CustomerSignal> {
+  const db = tenantClient()
+  const { data: mine } = await db
+    .from('network_devices')
+    .select('ip, mac')
+    .eq('company_id', companyId)
+    .eq('customer_id', customerId)
+    .eq('kind', 'cpe')
+  const radios = (mine ?? []) as { ip: string | null; mac: string | null }[]
+  const { data: cust } = await db
+    .from('customers')
+    .select('mac_address')
+    .eq('company_id', companyId)
+    .eq('id', customerId)
+    .maybeSingle()
+  const macs = [
+    ...radios.map((r) => r.mac),
+    (cust as { mac_address: string | null } | null)?.mac_address ?? null,
+  ].filter((m): m is string => !!m).map((m) => m.toUpperCase())
+  const ips = radios.map((r) => r.ip).filter((x): x is string => !!x)
+  if (!radios.length) return { ok: false, reason: 'no_radio' }
+
+  const { data: aps } = await db
+    .from('network_devices')
+    .select('id, name, found_via, forward_port')
+    .eq('company_id', companyId)
+    .in('kind', ['ap', 'backhaul'])
+    .eq('snmp_state', 'on')
+    .not('forward_port', 'is', null)
+    .not('found_via', 'is', null)
+  const list = (aps ?? []) as { id: number; name: string; found_via: number; forward_port: number }[]
+  if (!list.length) return { ok: false, reason: 'no_snmp' }
+
+  const main = await fullLogin(companyId)
+  if (!main) return { ok: false, reason: 'no_snmp' }
+
+  const routers = new Map<number, Awaited<ReturnType<typeof routerLoginFor>>>()
+  for (const id of new Set(list.map((a) => a.found_via))) routers.set(id, await routerLoginFor(companyId, id))
+
+  const within = <T,>(p: Promise<T>, ms: number) =>
+    Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))])
+
+  const reads = await Promise.all(
+    list.map(async (ap) => {
+      const router = routers.get(ap.found_via)
+      if (!router) return null
+      const live = await within(readStations(router.tunnelIp, ap.forward_port, main.community).catch(() => null), 12_000)
+      if (!live) return null
+      const st = live.stations.find(
+        (s) => (s.ip && ips.includes(s.ip)) || macs.some((m) => macNear(m, s.mac))
+      )
+      return st ? { ap, st } : null
+    })
+  )
+  const hit = reads.find((r) => r !== null)
+  if (!hit) return { ok: false, reason: 'not_found', checked: list.length }
+  return { ok: true, ap: { id: hit.ap.id, name: hit.ap.name }, station: hit.st }
+}

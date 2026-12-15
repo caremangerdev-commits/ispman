@@ -1165,7 +1165,7 @@ export function CustomerDetail({
           </div>
         ) : null}
         <div className={'min-w-0 ' + (maySeeTech ? 'lg:col-span-3' : 'lg:col-span-5')}>
-          <CustomerEquipment devices={devices ?? null} oltNames={Object.fromEntries(olts.map((o) => [o.id, o.name]))} />
+          <CustomerEquipment devices={devices ?? null} customerId={c.id} oltNames={Object.fromEntries(olts.map((o) => [o.id, o.name]))} />
         </div>
       </div>
 
