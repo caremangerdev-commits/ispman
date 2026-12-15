@@ -7,6 +7,7 @@ import { Server } from 'lucide-react'
 import { TabLink } from '@/components/customers/CustomerTabs'
 import { OnuRefresh } from '@/components/customers/OnuRefresh'
 import { RadioSignal } from '@/components/customers/RadioSignal'
+import { SetModel } from '@/components/customers/SetModel'
 import { DeviceAvatar } from '@/components/equipment/DeviceAvatar'
 import { SignalHistory } from '@/components/network/SignalHistory'
 import type { CustomerDevice } from '@/lib/data/customer-devices'
@@ -37,8 +38,9 @@ function rxTone(dbm: number): { text: string; word: string } {
   return { text: 'text-green-400', word: 'Good' }
 }
 
-function Status({ r }: { r: Reading | null }) {
-  if (!r) return <span className="text-xs text-gray-500">No live reading</span>
+function Status({ r, kind }: { r: Reading | null; kind: string }) {
+  // A radio's state comes from its access point, shown under Wireless signal.
+  if (!r) return kind === 'onu' ? <span className="text-xs text-gray-500">No reading from the OLT yet</span> : null
   return (
     <span className="inline-flex items-center gap-1.5 text-xs">
       <span aria-hidden className={'h-2 w-2 rounded-full ' + (r.online ? 'bg-green-500' : 'bg-red-500')} />
@@ -121,7 +123,7 @@ function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-white">{title}</p>
           <p className="text-xs text-gray-500">{KIND[d.kind] ?? 'Device'}{d.name && d.name !== d.model ? ' · ' + d.name : ''}</p>
-          <div className="mt-1.5"><Status r={r} /></div>
+          <div className="mt-1.5"><Status r={r} kind={d.kind} /></div>
           {d.kind === 'onu' && r?.online && r.rx !== null ? (
             <p className="mt-1 text-xs text-gray-500">
               Light <span className={'font-semibold tabular-nums ' + rxTone(r.rx).text}>{r.rx.toFixed(1)} dBm</span>
@@ -145,10 +147,12 @@ function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?
             <div className="min-w-0">
               <p className="truncate text-base font-semibold text-white">{title}</p>
               <p className="text-xs text-gray-500">{KIND[d.kind] ?? 'Device'}{d.name && d.name !== d.model ? ' · ' + d.name : ''}</p>
-              <div className="mt-1.5"><Status r={r} /></div>
+              <div className="mt-1.5"><Status r={r} kind={d.kind} /></div>
             </div>
+            <div className="flex flex-wrap items-start gap-1.5">
+              <SetModel deviceId={d.id} kind={d.kind} current={d.model} />
             {d.kind === 'onu' && d.oltId ? (
-              <div className="flex flex-wrap items-start gap-1.5">
+              <>
                 <Link
                   href={'/dashboard/network/olts/' + d.oltId}
                   className="inline-flex items-center gap-1 rounded-md bg-gray-800 px-2.5 py-1 text-xs font-semibold text-gray-300 transition hover:bg-gray-700"
@@ -163,8 +167,9 @@ function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?
                     onReading={(x) => setFresh({ online: x.online, rx: x.rx, at: x.at, distance: x.distance, onlineFor: x.onlineFor })}
                   />
                 ) : null}
-              </div>
+              </>
             ) : null}
+            </div>
           </div>
 
           {d.kind === 'onu' ? (

@@ -146,6 +146,12 @@ const asPic = (x: { file: string; label: string }): EquipmentPicture => ({
 })
 
 /** The picture for a device: its model's, else its maker's. */
+/** The models ISPMan has a picture of, for picking one by hand. */
+export function knownModels(kind: string): string[] {
+  const list = kind === 'onu' ? ONUS : kind === 'olt' ? OLTS : RADIOS
+  return list.map((e) => e.label)
+}
+
 export function equipmentPicture(d: {
   kind: string
   brand?: string | null

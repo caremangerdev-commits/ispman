@@ -30,7 +30,7 @@ function Bar({ rx, tx, max, day }: { rx: number; tx: number; max: number; day: s
     <div className="flex h-full flex-1 flex-col justify-end" title={day + ': ' + formatBytes(total)}>
       <div className="w-full rounded-[2px] bg-gray-800" style={{ height: height + '%' }}>
         <div className="h-full w-full overflow-hidden rounded-[2px]">
-          <div className="w-full bg-blue-400/80" style={{ height: 100 - rxShare + '%' }} />
+          <div className="w-full bg-emerald-400/80" style={{ height: 100 - rxShare + '%' }} />
           <div className="w-full bg-blue-500" style={{ height: rxShare + '%' }} />
         </div>
       </div>
@@ -47,7 +47,7 @@ export function UsageBlock({ usage, polling }: { usage: CustomerUsage; polling: 
     <section className="rounded-xl border border-gray-800 bg-gray-900 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold text-white">Data used</h3>
-        <p className="text-[11px] text-gray-500">This month so far</p>
+        <p className="text-[11px] text-gray-500">Totals: this month so far · Chart: last 30 days</p>
       </div>
 
       <div className="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-1">
@@ -83,7 +83,7 @@ export function UsageBlock({ usage, polling }: { usage: CustomerUsage; polling: 
             </div>
           </div>
           <p className="mt-2 text-[10px] text-gray-600">
-            Busiest day {formatBytes(max)}. Darker is download.
+            Busiest day {formatBytes(max)}. Blue is download, green is upload.
           </p>
         </>
       )}

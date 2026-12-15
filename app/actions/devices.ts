@@ -215,6 +215,28 @@ export async function setDeviceKind(id: number, kind: string): Promise<DeviceAct
   return { ok: true, message: 'Saved.' }
 }
 
+/**
+ * The exact model, chosen by a person when ISPMan could not tell. The OLT's
+ * pass never changes a saved ONU model; a radio's own report on sign-in does,
+ * since it names the radio exactly.
+ */
+export async function setDeviceModel(id: number, model: string): Promise<DeviceActionResult> {
+  const session = await getSession()
+  if (!can(session.profile.role, 'edit_customer')) return { ok: false, error: 'You do not have permission to do that.' }
+  const m = String(model ?? '').trim().slice(0, 80)
+  const { data, error } = await tenantClient()
+    .from('network_devices')
+    .update({ model: m || null })
+    .eq('company_id', session.company.id)
+    .eq('id', Number(id))
+    .select('id, customer_id')
+  if (error || !data?.length) return { ok: false, error: 'That device was not found.' }
+  const cid = (data[0] as { customer_id: number | null }).customer_id
+  if (cid) revalidatePath('/dashboard/customers/' + cid)
+  revalidatePath(PATH)
+  return { ok: true, message: 'Saved.' }
+}
+
 export async function removeDevice(id: number): Promise<DeviceActionResult> {
   const session = await manager()
   if (!session) return { ok: false, error: 'You do not have permission to remove devices.' }
