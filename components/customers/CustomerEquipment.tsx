@@ -99,7 +99,7 @@ function Fact({ label, children, mono }: { label: string; children: React.ReactN
   return (
     <div className="min-w-0">
       <dt className="text-[11px] text-gray-500">{label}</dt>
-      <dd className={'truncate text-sm font-medium text-gray-100 ' + (mono ? 'font-mono text-[13px]' : '')}>{children}</dd>
+      <dd className={'text-sm font-medium text-gray-100 ' + (mono ? 'break-all font-mono text-[13px]' : 'truncate')}>{children}</dd>
     </div>
   )
 }

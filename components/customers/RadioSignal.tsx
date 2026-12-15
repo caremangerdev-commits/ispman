@@ -29,7 +29,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   return (
     <div className="min-w-0">
       <dt className="text-[11px] text-gray-500">{label}</dt>
-      <dd className="truncate text-sm font-medium text-gray-100">{children}</dd>
+      <dd className="break-words text-sm font-medium text-gray-100">{children}</dd>
     </div>
   )
 }
