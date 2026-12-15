@@ -334,10 +334,12 @@ export type SimpleQueue = {
  * router with 250 of them is a reply measured in tens of kilobytes over a
  * tunnel, nearly all of it burst limits and priorities nothing here reads.
  *
- * THE BYTES FIELD IS "rx/tx" IN ONE STRING, download first. That is the
- * router's own order for a simple queue, where "target-upload" is traffic
- * going to the target. Reversing these two is the easiest mistake to make here
- * and the hardest to notice, since both numbers look plausible either way.
+ * THE BYTES FIELD IS "upload/download" IN ONE STRING, upload first — the same
+ * order as max-limit and rate on a simple queue: the first figure is traffic
+ * FROM the target (the customer sending), the second traffic TO it. Until
+ * 15 Dec 2026 this read download first, and every customer's usage showed
+ * mostly "up"; a home connection downloads far more than it sends, which is
+ * the quickest way to tell the two apart.
  */
 export async function readSimpleQueues(session: RouterOsSession): Promise<SimpleQueue[]> {
   const rows = await session.command(
@@ -348,7 +350,7 @@ export async function readSimpleQueues(session: RouterOsSession): Promise<Simple
   for (const row of rows) {
     const target = (row.target ?? '').trim()
     if (!target) continue
-    const [rx, tx] = (row.bytes ?? '0/0').split('/')
+    const [tx, rx] = (row.bytes ?? '0/0').split('/')
     queues.push({
       name: row.name ?? '',
       target,
