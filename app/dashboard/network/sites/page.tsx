@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
+import { Suspense } from 'react'
 
 import { SiteManager } from '@/components/network/SiteManager'
 import { listSites } from '@/lib/data/sites'
@@ -22,6 +23,7 @@ export default async function SitesPage() {
     networkMap(company.id),
   ])
   return (
+    <Suspense>
     <SiteManager
       sites={sites ?? []}
       rows={rows}
@@ -29,5 +31,6 @@ export default async function SitesPage() {
       canManage={can(profile.role, 'manage_router_tunnels')}
       ready={sites !== null}
     />
+    </Suspense>
   )
 }
