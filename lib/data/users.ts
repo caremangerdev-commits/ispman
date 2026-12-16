@@ -112,6 +112,9 @@ export async function listCompanyUsers(
     .from('users')
     .select('id, first_name, last_name, email, phone, role, created_at, is_super_admin')
     .eq('company_id', companyId)
+    // Demo link accounts (lib/demo.ts) are not staff, and one prospect must
+    // not see that others have been let in.
+    .not('email', 'ilike', '%@demo.ispman.online')
 
   // Filtered in the query rather than afterwards, so the rows never travel.
   if (!seesAdminRows(viewerRole)) {

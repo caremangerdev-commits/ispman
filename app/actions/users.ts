@@ -17,6 +17,7 @@ export type UserResult =
 
 async function authorize() {
   const session = await getSession()
+  if (session.demo) throw new Error('Staff accounts cannot be changed in the demo.')
   if (!can(session.profile.role, 'manage_users')) {
     throw new Error('Forbidden: role "' + session.profile.role + '" cannot manage users.')
   }

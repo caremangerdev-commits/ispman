@@ -41,9 +41,11 @@ export default async function SuperAdminLayout({ children }: { children: ReactNo
         </span>
 
         <nav className="ml-4 flex items-center gap-1 text-sm" aria-label="Super admin">
-          {/* Overview is the only platform page built so far. */}
           <Link href="/superadmin" className="rounded-md px-3 py-1.5 text-gray-300 transition hover:bg-gray-800">
             Overview
+          </Link>
+          <Link href="/superadmin/demo" className="rounded-md px-3 py-1.5 text-gray-300 transition hover:bg-gray-800">
+            Demo access
           </Link>
         </nav>
 

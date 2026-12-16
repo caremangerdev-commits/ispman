@@ -6,6 +6,7 @@ import { serialiseAttachmentRef, type AttachmentRef } from '@/lib/messaging/atta
 import { adapterFor, allAdapters } from '@/lib/messaging/registry'
 import { resolveRoute, type Resolution } from '@/lib/messaging/route'
 import type { Channel, Route } from '@/lib/messaging/routes'
+import { isDemoCompany } from '@/lib/demo'
 import { makeLoginToken } from '@/lib/portal/link'
 import { getSchemaCapabilities } from '@/lib/schema'
 import {
@@ -77,6 +78,10 @@ export async function enqueueMessage(opts: {
     return { queued: false, reason: 'Email needs migration 0022.' }
   }
   if (!opts.body.trim()) return { queued: false, reason: 'The message is empty.' }
+  // The demo company's customers are made up. Nothing it sends leaves.
+  if (await isDemoCompany(opts.companyId)) {
+    return { queued: false, reason: 'This is a demo company, so messages are not sent.' }
+  }
   if (opts.attachment && !adapterFor(opts.channel).supportsAttachments) {
     return { queued: false, reason: 'Attachments cannot be sent by ' + adapterFor(opts.channel).label + '.' }
   }

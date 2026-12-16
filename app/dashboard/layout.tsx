@@ -4,6 +4,7 @@ import { Suspense, type ReactNode } from 'react'
 import { NavTracker } from '@/components/ui/BackLink'
 
 import { ActingBanner, ACTING_BANNER_OFFSET } from '@/components/platform/ActingBanner'
+import { DemoBanner } from '@/components/platform/DemoBanner'
 import { CurrencyProvider } from '@/components/money/Currency'
 import { companySymbol } from '@/lib/data/currency'
 import { MobileTabBar, type TabBarItem } from '@/components/ui/MobileTabBar'
@@ -31,7 +32,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // a tenant it is that tenant, and everything below — nav, notifications,
   // settings, every page — follows it. `profile` is untouched by the switch, so
   // the operator is still themselves, with their own role and their own user id.
-  const { profile, company, authUser, actingAs } = await getSession()
+  const { profile, company, authUser, actingAs, demo } = await getSession()
   const [{ items, unread }, settings, symbol, cookieStore, needSetup] = await Promise.all([
     // No online-payment alerts for a role that may not see a customer's money.
     getNotifications(company.id, { money: can(profile.role, 'view_customer_billing_history') }),
@@ -107,6 +108,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
           roleLabel={ROLE_LABELS[profile.role]}
           timezone={settings.timezone}
         />
+        {demo ? <DemoBanner name={demo.name} expiresAt={demo.expiresAt} /> : null}
         <RouterSetupReminder routers={needSetup} />
         {children}
       </ShellMain>

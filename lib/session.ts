@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import type { User } from '@supabase/supabase-js'
 
 import { readActingCookie } from '@/lib/acting-company'
+import { demoAccessForLogin, demoIsLive, isDemoLogin } from '@/lib/demo'
 import { can, toRole, type Permission, type Role } from '@/lib/permissions'
 import { createClient } from '@/lib/supabase/server'
 import { tenantClient } from '@/lib/supabase/tenant'
@@ -49,6 +50,11 @@ export type Session = {
   actingAs: SessionCompany | null
   /** The caller's own company. Equal to `company` when not switched. */
   homeCompany: SessionCompany
+  /**
+   * Non-null for a prospect signed in through a demo link (lib/demo.ts): who
+   * they are, and when their access ends. Drives the demo banner.
+   */
+  demo: { name: string; expiresAt: string } | null
 }
 
 /**
@@ -117,6 +123,16 @@ export const getSession = cache(async (): Promise<Session> => {
   }
 
   const role = toRole(raw.role)
+
+  // A DEMO LINK'S ACCOUNT LIVES ONLY AS LONG AS ITS LINK. Checked on every
+  // request, so ending a link from /superadmin/demo takes effect on the
+  // prospect's next click. Only demo addresses pay for the lookup.
+  let demo: Session['demo'] = null
+  if (isDemoLogin(raw.email)) {
+    const access = await demoAccessForLogin(raw.email)
+    if (!access || !demoIsLive(access)) redirect('/demo/end')
+    demo = { name: access.name, expiresAt: access.expires_at }
+  }
 
   const profile: Profile = {
     id: raw.id,
@@ -195,6 +211,7 @@ export const getSession = cache(async (): Promise<Session> => {
     company: actingAs ?? homeCompany,
     actingAs,
     homeCompany,
+    demo,
   }
 })
 
