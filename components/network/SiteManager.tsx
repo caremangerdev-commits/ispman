@@ -14,6 +14,7 @@ import { addSite, editSite, type SiteActionResult } from '@/app/actions/sites'
 import type { InventoryRow } from '@/components/network/DeviceManager'
 import { NetworkMap, type MapRouterInfo } from '@/components/network/NetworkMap'
 import type { NetworkMap as NetworkMapData } from '@/lib/network/topology'
+import type { SiteRadios } from '@/lib/network/site-radios'
 import { Modal } from '@/components/settings/Modal'
 import { kindLabel } from '@/lib/network/classify'
 import { SITE_KINDS, siteKindLabel } from '@/lib/network/site-kinds'
@@ -112,6 +113,17 @@ const rank = (k: string) => {
   return i < 0 ? ORDER.length : i
 }
 
+const isRadio = (r: InventoryRow) => (r.kind === 'ap' || r.kind === 'backhaul') && r.deviceId != null
+
+/** Customers left without service by the offline access points and links among these rows. */
+function affected(rows: InventoryRow[], radios: SiteRadios): number {
+  let n = 0
+  for (const r of rows) {
+    if (r.status === 'down' && r.deviceId != null) n += radios.byDevice[r.deviceId]?.customers ?? 0
+  }
+  return n
+}
+
 /** "5 online / 1 offline", online in green, offline in red even at zero. */
 function Counts({ rows }: { rows: InventoryRow[] }) {
   const up = rows.filter((r) => r.status === 'up').length
@@ -133,18 +145,43 @@ function Status({ s }: { s: InventoryRow['status'] }) {
   return <span className="inline-flex items-center gap-1.5 text-xs text-gray-500"><span className="h-2 w-2 rounded-full bg-gray-600" />Not checked yet</span>
 }
 
-/** One tile at the top: a site, or the equipment not yet at one. */
+/** The whole network at a glance, above the site cards. */
+function Overview({ sites, gear, radios }: { sites: number; gear: InventoryRow[]; radios: SiteRadios }) {
+  const up = gear.filter((r) => r.status === 'up').length
+  const down = gear.filter((r) => r.status === 'down').length
+  const unknown = gear.length - up - down
+  const hit = affected(gear, radios)
+  const cell = 'rounded-xl border border-gray-800 bg-gray-900 px-4 py-3'
+  const num = 'text-2xl font-semibold tabular-nums'
+  const lbl = 'text-xs text-gray-500'
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className={cell}><p className={num + ' text-white'}>{sites}</p><p className={lbl}>{sites === 1 ? 'Site' : 'Sites'}</p></div>
+      <div className={cell}><p className={num + ' text-green-400'}>{up}</p><p className={lbl}>Devices online</p></div>
+      <div className={cell + (down ? ' border-red-900/60 bg-red-950/20' : '')}>
+        <p className={num + (down ? ' text-red-400' : ' text-gray-500')}>{down}</p>
+        <p className={lbl}>
+          Devices offline{hit ? <span className="font-semibold text-red-300"> · {hit} {hit === 1 ? 'customer' : 'customers'} affected</span> : null}
+        </p>
+      </div>
+      <div className={cell}><p className={num + ' text-gray-400'}>{unknown}</p><p className={lbl}>Not checked yet</p></div>
+    </div>
+  )
+}
+
+/** One site card. */
 function SiteTile({
-  title, sub, rows, customers, selected, onClick, muted,
+  title, sub, rows, customers, hit, selected, onClick,
 }: {
   title: string
   sub: string
   rows: InventoryRow[]
-  customers?: number
+  customers: number
+  hit: number
   selected: boolean
   onClick: () => void
-  muted?: boolean
 }) {
+  const down = rows.some((r) => r.status === 'down')
   return (
     <button
       type="button"
@@ -154,8 +191,8 @@ function SiteTile({
         'flex flex-col gap-2 rounded-xl border p-4 text-left transition ' +
         (selected
           ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/40'
-          : muted
-            ? 'border-dashed border-gray-700 bg-gray-900/60 hover:border-gray-600'
+          : down
+            ? 'border-red-900/70 bg-gray-900 hover:border-red-800'
             : 'border-gray-800 bg-gray-900 hover:border-gray-700')
       }
     >
@@ -170,12 +207,28 @@ function SiteTile({
       </span>
       <Counts rows={rows} />
       {customers ? <span className="text-[11px] text-gray-500">Serves {customers} {customers === 1 ? 'customer' : 'customers'}</span> : null}
+      {hit ? <span className="text-[11px] font-semibold text-red-300">{hit} {hit === 1 ? 'customer' : 'customers'} affected</span> : null}
     </button>
   )
 }
 
+/** "Mimosa 10.11.4.15" needs no second 10.11.4.15 under it. */
+function subtitle(r: InventoryRow): string {
+  const parts = [kindLabel(r.kind)]
+  if (r.model) parts.push(r.model)
+  else if (r.brand && !r.name.toLowerCase().includes(r.brand.toLowerCase())) parts.push(r.brand)
+  if (r.ip && !r.name.includes(r.ip)) parts.push(r.ip)
+  return parts.join(' · ')
+}
+
 /** The equipment at the chosen site, each opening what it can. */
-function DeviceList({ rows, onAccessPoint }: { rows: InventoryRow[]; onAccessPoint: (r: InventoryRow) => void }) {
+function DeviceList({
+  rows, radios, onAccessPoint,
+}: {
+  rows: InventoryRow[]
+  radios: SiteRadios
+  onAccessPoint: (r: InventoryRow) => void
+}) {
   if (!rows.length) {
     return <p className="px-4 py-8 text-center text-sm text-gray-500">No equipment here yet.</p>
   }
@@ -183,7 +236,7 @@ function DeviceList({ rows, onAccessPoint }: { rows: InventoryRow[]; onAccessPoi
     <ul className="divide-y divide-gray-800">
       {rows.map((r) => {
         const pic = equipmentPicture({ kind: r.kind, brand: r.brand, model: r.model, serial: null })
-        const isRadio = (r.kind === 'ap' || r.kind === 'backhaul') && r.deviceId != null
+        const info = r.deviceId != null ? radios.byDevice[r.deviceId] : undefined
         const inner = (
           <>
             <span className="flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/90">
@@ -195,16 +248,18 @@ function DeviceList({ rows, onAccessPoint }: { rows: InventoryRow[]; onAccessPoi
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold text-white">{r.name}</span>
-              <span className="block truncate text-xs text-gray-500">
-                {kindLabel(r.kind)}
-                {r.model ? ' · ' + r.model : r.brand ? ' · ' + r.brand : ''}
-                {r.ip ? ' · ' + r.ip : ''}
-              </span>
+              <span className="block truncate text-xs text-gray-500">{subtitle(r)}</span>
+              {r.status === 'down' && info?.customers ? (
+                <span className="block text-xs font-semibold text-red-300">
+                  {info.customers} {info.customers === 1 ? 'customer' : 'customers'} affected
+                </span>
+              ) : null}
             </span>
             <span className="hidden shrink-0 sm:block"><Status s={r.status} /></span>
           </>
         )
-        if (isRadio) {
+        if (isRadio(r)) {
+          const n = info?.connected ?? 0
           return (
             <li key={r.key}>
               <button
@@ -215,7 +270,7 @@ function DeviceList({ rows, onAccessPoint }: { rows: InventoryRow[]; onAccessPoi
                 {inner}
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-gray-800 px-2 py-1 text-[11px] font-semibold text-gray-300">
                   <Radio className="h-3.5 w-3.5" aria-hidden />
-                  Connected radios
+                  {n ? n + (n === 1 ? ' connected radio' : ' connected radios') : 'Connected radios'}
                 </span>
               </button>
             </li>
@@ -241,12 +296,53 @@ function DeviceList({ rows, onAccessPoint }: { rows: InventoryRow[]; onAccessPoi
   )
 }
 
+/** The customers on a site's access points. */
+function CustomerList({ list }: { list: SiteRadios['bySite'][number] }) {
+  if (!list.length) {
+    return (
+      <p className="px-4 py-8 text-center text-sm text-gray-500">
+        No customers found on this site’s access points yet. They show once ISPMan has read each access point’s connected radios.
+      </p>
+    )
+  }
+  return (
+    <ul className="divide-y divide-gray-800">
+      {list.map((c) => (
+        <li key={c.customerId}>
+          <Link
+            href={'/dashboard/customers/' + c.customerId}
+            className="flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-gray-800/50"
+          >
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium text-white">{c.name}</span>
+              <span className="block truncate text-xs text-gray-500">On {c.apName}</span>
+            </span>
+            {c.signal != null ? (
+              <span
+                className={
+                  'shrink-0 text-xs font-semibold tabular-nums ' +
+                  (c.signal >= -65 ? 'text-green-400' : c.signal >= -75 ? 'text-amber-300' : 'text-red-400')
+                }
+              >
+                {c.signal} dBm
+              </span>
+            ) : null}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+type Tab = 'devices' | 'customers' | 'ports'
+
 export function SiteManager({
-  sites, rows, map, canManage, ready,
+  sites, rows, map, radios, canManage, ready,
 }: {
   sites: SiteView[]
   rows: InventoryRow[]
   map: NetworkMapData
+  radios: SiteRadios
   canManage: boolean
   ready: boolean
 }) {
@@ -254,24 +350,39 @@ export function SiteManager({
   const params = useSearchParams()
   const [adding, setAdding] = useState(false)
   const [ap, setAp] = useState<InventoryRow | null>(null)
+  const [tab, setTab] = useState<Tab>('devices')
   const name = new Map(sites.map((s) => [s.id, s.name]))
   const gear = rows.filter((r) => atSiteKind(r.kind))
   const loose = gear.filter((r) => r.siteId == null)
   const sorted = (list: InventoryRow[]) =>
     [...list].sort((a, b) => rank(a.kind) - rank(b.kind) || a.name.localeCompare(b.name))
+  const atSite = (id: number) => gear.filter((r) => r.siteId === id)
+  const allRouters = rows
+    .filter((r) => r.place.table === 'router')
+    .map((r): MapRouterInfo => ({ tunnelId: r.place.id, name: r.name, siteId: r.siteId }))
 
-  // The chosen tile lives in the address (?site=3, or ?site=none), so a reload
-  // or a link keeps it. With nothing chosen, the first site with equipment.
-  const firstWithGear = sites.find((s) => gear.some((r) => r.siteId === s.id))?.id ?? sites[0]?.id ?? null
-  const initial = (): number | 'none' | null => {
+  // Sites with something offline first; otherwise as they were added.
+  const ordered = [...sites].sort(
+    (a, b) => Number(atSite(b.id).some((r) => r.status === 'down')) - Number(atSite(a.id).some((r) => r.status === 'down'))
+  )
+
+  // The chosen site lives in the address (?site=3), so a reload or a link
+  // keeps it. With nothing chosen, the first site with a problem, or with
+  // equipment.
+  const first =
+    ordered.find((s) => atSite(s.id).some((r) => r.status === 'down'))?.id ??
+    ordered.find((s) => atSite(s.id).length)?.id ??
+    ordered[0]?.id ??
+    null
+  const initial = (): number | null => {
     const raw = params.get('site')
-    if (raw === 'none' && loose.length) return 'none'
     if (raw && sites.some((s) => String(s.id) === raw)) return Number(raw)
-    return firstWithGear ?? (loose.length ? 'none' : null)
+    return first
   }
-  const [chosen, setChosen] = useState<number | 'none' | null>(initial)
-  const choose = (v: number | 'none') => {
+  const [chosen, setChosen] = useState<number | null>(initial)
+  const choose = (v: number) => {
     setChosen(v)
+    setTab('devices')
     try {
       const u = new URL(window.location.href)
       u.searchParams.set('site', String(v))
@@ -290,14 +401,32 @@ export function SiteManager({
     )
   }
 
-  const site = typeof chosen === 'number' ? sites.find((s) => s.id === chosen) ?? null : null
-  const shown = chosen === 'none' ? loose : site ? gear.filter((r) => r.siteId === site.id) : []
+  const site = chosen != null ? sites.find((s) => s.id === chosen) ?? null : null
+  const shown = site ? atSite(site.id) : []
+  const customers = site ? radios.bySite[site.id] ?? [] : []
+  const siteRouters = site ? allRouters.filter((r) => r.siteId === site.id) : []
+  const looseRouters = allRouters.filter((r) => r.siteId == null)
   const links = site
     ? [...new Set([
         ...gear.filter((r) => r.siteId === site.id && r.linksToSiteId != null).map((r) => r.linksToSiteId as number),
         ...gear.filter((r) => r.linksToSiteId === site.id && r.siteId != null && r.siteId !== site.id).map((r) => r.siteId as number),
       ])]
     : []
+  const downHere = shown.filter((r) => r.status === 'down').length
+  const tabBtn = (t: Tab, label: string, count?: number) => (
+    <button
+      type="button"
+      onClick={() => setTab(t)}
+      aria-pressed={tab === t}
+      className={
+        'border-b-2 px-3 py-2 text-xs font-semibold transition ' +
+        (tab === t ? 'border-blue-500 text-white' : 'border-transparent text-gray-500 hover:text-gray-300')
+      }
+    >
+      {label}
+      {count != null ? <span className="ml-1.5 tabular-nums text-gray-500">{count}</span> : null}
+    </button>
+  )
 
   return (
     <div className="max-w-6xl space-y-5">
@@ -313,7 +442,9 @@ export function SiteManager({
         ) : null}
       </div>
 
-      {sites.length === 0 && loose.length === 0 ? (
+      {sites.length || gear.length ? <Overview sites={sites.length} gear={gear} radios={radios} /> : null}
+
+      {sites.length === 0 ? (
         <div className="rounded-xl border border-gray-800 bg-gray-900 px-5 py-10 text-center">
           <p className="text-sm text-gray-300">No sites yet.</p>
           <p className="mt-1 text-xs text-gray-500">
@@ -322,79 +453,110 @@ export function SiteManager({
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {sites.map((s) => (
+          {ordered.map((s) => (
             <SiteTile
               key={s.id}
               title={s.name}
               sub={siteKindLabel(s.kind)}
-              rows={gear.filter((r) => r.siteId === s.id)}
-              customers={map.customersBySite[s.id]}
+              rows={atSite(s.id)}
+              customers={Math.max(map.customersBySite[s.id] ?? 0, radios.bySite[s.id]?.length ?? 0)}
+              hit={affected(atSite(s.id), radios)}
               selected={chosen === s.id}
               onClick={() => choose(s.id)}
             />
           ))}
-          {loose.length ? (
-            <SiteTile
-              title="Not at a site"
-              sub="Equipment still to be placed"
-              rows={loose}
-              selected={chosen === 'none'}
-              onClick={() => choose('none')}
-              muted
-            />
-          ) : null}
         </div>
       )}
 
-      {chosen !== null ? (
+      {site ? (
         <section className="rounded-xl border border-gray-800 bg-gray-900">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 px-4 py-3">
+          <header className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3">
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-white">
-                {chosen === 'none' ? 'Equipment not at a site' : site?.name}
-              </h2>
+              <h2 className="text-sm font-semibold text-white">{site.name}</h2>
               <p className="text-xs text-gray-500">
+                {downHere ? (
+                  <span className="font-semibold text-red-400">{downHere} offline · </span>
+                ) : shown.length ? (
+                  <span className="font-semibold text-green-400">All online · </span>
+                ) : null}
                 {shown.length ? summarise(shown) : 'Nothing here yet'}
                 {links.length ? ' · Links to ' + links.map((id) => name.get(id) ?? 'a removed site').join(', ') : ''}
               </p>
             </div>
-            {site ? (
-              <Link
-                href={'/dashboard/network/sites/' + site.id}
-                className="rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-semibold text-gray-200 hover:bg-gray-700"
-              >
-                {canManage ? 'Manage site' : 'Site details'}
-              </Link>
-            ) : (
-              <Link href="/dashboard/network/devices" className="text-xs font-semibold text-blue-400 hover:text-blue-300">
-                Place them on the Devices page
-              </Link>
-            )}
+            <Link
+              href={'/dashboard/network/sites/' + site.id}
+              className="rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-semibold text-gray-200 hover:bg-gray-700"
+            >
+              {canManage ? 'Manage site' : 'Site details'}
+            </Link>
           </header>
-          <DeviceList rows={sorted(shown)} onAccessPoint={setAp} />
+          <nav className="mt-2 flex gap-1 border-b border-gray-800 px-2" aria-label="Site">
+            {tabBtn('devices', 'Devices', shown.length)}
+            {tabBtn('customers', 'Customers', customers.length)}
+            {tabBtn('ports', 'Ports')}
+          </nav>
+          {tab === 'devices' ? (
+            <DeviceList rows={sorted(shown)} radios={radios} onAccessPoint={setAp} />
+          ) : tab === 'customers' ? (
+            <CustomerList list={customers} />
+          ) : siteRouters.length ? (
+            <div className="p-4">
+              <NetworkMap
+                map={map}
+                rows={rows}
+                routers={siteRouters}
+                sites={sites.map((s) => ({ id: s.id, name: s.name }))}
+                canManage={canManage}
+              />
+            </div>
+          ) : (
+            <p className="px-4 py-8 text-center text-sm text-gray-500">
+              No router at this site. Ports show for a site with a router on it.
+            </p>
+          )}
         </section>
       ) : null}
 
-      <details className="group rounded-xl border border-gray-800 bg-gray-900">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
-          <span>
-            <span className="block text-sm font-semibold text-white">Port mapping</span>
-            <span className="block text-xs text-gray-500">What is plugged into each router port, and what is behind it.</span>
-          </span>
-          <ChevronRight className="h-4 w-4 text-gray-500 transition group-open:rotate-90" aria-hidden />
-        </summary>
-        <div className="border-t border-gray-800 p-4">
-          <NetworkMap
-            map={map}
-            rows={rows}
-            routers={rows
-              .filter((r) => r.place.table === 'router')
-              .map((r): MapRouterInfo => ({ tunnelId: r.place.id, name: r.name, siteId: r.siteId }))}
-            sites={sites.map((s) => ({ id: s.id, name: s.name }))}
-            canManage={canManage}
-          />
-        </div>
-      </details>
+      {loose.length ? (
+        <details className="group rounded-xl border border-dashed border-gray-700 bg-gray-900/60">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+            <div>
+              <span className="block text-sm font-semibold text-white">Equipment not at a site ({loose.length})</span>
+              <Counts rows={loose} />
+            </div>
+            <span className="flex items-center gap-3">
+              <Link href="/dashboard/network/devices" className="text-xs font-semibold text-blue-400 hover:text-blue-300">
+                Place them on the Devices page
+              </Link>
+              <ChevronRight className="h-4 w-4 text-gray-500 transition group-open:rotate-90" aria-hidden />
+            </span>
+          </summary>
+          <div className="border-t border-gray-800">
+            <DeviceList rows={sorted(loose)} radios={radios} onAccessPoint={setAp} />
+          </div>
+        </details>
+      ) : null}
+
+      {looseRouters.length ? (
+        <details className="group rounded-xl border border-gray-800 bg-gray-900">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+            <span>
+              <span className="block text-sm font-semibold text-white">Ports on routers not at a site</span>
+              <span className="block text-xs text-gray-500">What is plugged into each port, and what is behind it.</span>
+            </span>
+            <ChevronRight className="h-4 w-4 text-gray-500 transition group-open:rotate-90" aria-hidden />
+          </summary>
+          <div className="border-t border-gray-800 p-4">
+            <NetworkMap
+              map={map}
+              rows={rows}
+              routers={looseRouters}
+              sites={sites.map((s) => ({ id: s.id, name: s.name }))}
+              canManage={canManage}
+            />
+          </div>
+        </details>
+      ) : null}
 
       {ap && ap.deviceId != null ? (
         <AccessPointPopup deviceId={ap.deviceId} name={ap.name} onClose={() => setAp(null)} />

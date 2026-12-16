@@ -38,9 +38,11 @@ export function MobileTabBar({ items }: { items: TabBarItem[] }) {
         'fixed inset-x-0 bottom-0 z-30 grid border-t border-gray-800 bg-gray-900 lg:hidden ' +
         // The home indicator on a gesture-nav Android sits over the bottom
         // ~16px; without this the labels are underneath it.
-        'pb-[env(safe-area-inset-bottom)] ' +
-        (items.length === 1 ? 'grid-cols-2' : 'grid-cols-3')
+        'pb-[env(safe-area-inset-bottom)]'
       }
+      // One column per item plus Menu, so however many a role has, they sit
+      // on one row (three items and Menu wrapped Menu onto a second row).
+      style={{ gridTemplateColumns: 'repeat(' + (items.length + 1) + ', minmax(0, 1fr))' }}
     >
       {items.map((item) => {
         const Icon = ICONS[item.icon]

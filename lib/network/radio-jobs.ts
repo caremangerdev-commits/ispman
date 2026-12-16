@@ -667,7 +667,7 @@ export function modelKey(model: string): string {
 }
 
 /** MACs one or two apart are the same radio: its wireless and wired ports. */
-function macNear(a: string, b: string): boolean {
+export function macNear(a: string, b: string): boolean {
   const x = parseInt(a.replace(/:/g, ''), 16)
   const y = parseInt(b.replace(/:/g, ''), 16)
   return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= 3
@@ -679,7 +679,7 @@ function macNear(a: string, b: string): boolean {
  * radio has. Radios set up as routers often all report the same LAN address
  * (192.168.10.1), and matching on that ties them all to one customer.
  */
-function matchStation<T extends { id: number; ip: string | null; mac: string | null }>(
+export function matchStation<T extends { id: number; ip: string | null; mac: string | null }>(
   st: { ip: string | null; mac: string },
   all: T[],
   stations: { ip: string | null }[],

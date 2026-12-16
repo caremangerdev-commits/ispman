@@ -5,6 +5,7 @@ import { Suspense } from 'react'
 import { SiteManager } from '@/components/network/SiteManager'
 import { listSites } from '@/lib/data/sites'
 import { buildInventory } from '@/lib/network/inventory'
+import { siteRadios } from '@/lib/network/site-radios'
 import { networkMap } from '@/lib/network/topology'
 import { can } from '@/lib/permissions'
 import { getSession } from '@/lib/session'
@@ -17,10 +18,11 @@ export default async function SitesPage() {
   if (!can(profile.role, 'view_network_infrastructure')) {
     redirect('/dashboard?denied=view_network_infrastructure')
   }
-  const [sites, { rows }, map] = await Promise.all([
+  const [sites, { rows }, map, radios] = await Promise.all([
     listSites(company.id),
     buildInventory(company.id),
     networkMap(company.id),
+    siteRadios(company.id).catch(() => ({ byDevice: {}, bySite: {} })),
   ])
   return (
     <Suspense>
@@ -28,6 +30,7 @@ export default async function SitesPage() {
       sites={sites ?? []}
       rows={rows}
       map={map}
+      radios={radios}
       canManage={can(profile.role, 'manage_router_tunnels')}
       ready={sites !== null}
     />
