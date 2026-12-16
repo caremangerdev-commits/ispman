@@ -672,6 +672,27 @@ function macNear(a: string, b: string): boolean {
   return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= 3
 }
 
+/**
+ * The device on the list a connected radio is: by MAC first (a radio's own
+ * ports are numbered side by side), then by IP, but only an IP that this one
+ * radio has. Radios set up as routers often all report the same LAN address
+ * (192.168.10.1), and matching on that ties them all to one customer.
+ */
+function matchStation<T extends { id: number; ip: string | null; mac: string | null }>(
+  st: { ip: string | null; mac: string },
+  all: T[],
+  stations: { ip: string | null }[],
+  skipId?: number
+): T | undefined {
+  const pool = skipId == null ? all : all.filter((x) => x.id !== skipId)
+  const byMac = pool.find((x) => x.mac && macNear(x.mac, st.mac))
+  if (byMac) return byMac
+  if (!st.ip) return undefined
+  if (stations.filter((o) => o.ip === st.ip).length > 1) return undefined
+  const byIp = pool.filter((x) => x.ip === st.ip)
+  return byIp.length === 1 ? byIp[0] : undefined
+}
+
 export async function picturesFor(companyId: number, models: string[]): Promise<Record<string, string>> {
   const keys = [...new Set(models.filter(Boolean).map(modelKey))]
   if (!keys.length) return {}
@@ -750,9 +771,7 @@ export async function apView(companyId: number, deviceId: number): Promise<ApVie
   const all = (devs ?? []) as { id: number; ip: string | null; mac: string | null; model: string | null; kind: string; name: string }[]
   const owners = await deviceCustomers(companyId)
   const radios: ConnectedRadio[] = live.stations.map((st) => {
-    const hit =
-      (st.ip ? all.find((x) => x.ip === st.ip) : undefined) ??
-      all.find((x) => x.mac && macNear(x.mac, st.mac))
+    const hit = matchStation(st, all, live.stations)
     return {
       ...st,
       deviceId: hit?.id ?? null,
@@ -837,9 +856,12 @@ export async function customerSignal(companyId: number, customerId: number): Pro
       if (!router) return null
       const live = await within(readStations(router.tunnelIp, ap.forward_port, main.community).catch(() => null), 12_000)
       if (!live) return null
-      const st = live.stations.find(
-        (s) => (s.ip && ips.includes(s.ip)) || macs.some((m) => macNear(m, s.mac))
-      )
+      // MAC first; an IP only when no other radio on this AP reports it.
+      const st =
+        live.stations.find((s) => macs.some((m) => macNear(m, s.mac))) ??
+        live.stations.find(
+          (s) => s.ip && ips.includes(s.ip) && live.stations.filter((o) => o.ip === s.ip).length === 1
+        )
       return st ? { ap, st } : null
     })
   )
@@ -957,9 +979,7 @@ export async function surveyOneRadio(companyId: number, deviceId: number): Promi
     let named = 0
     for (const st of survey.stations) {
       if (!st.model) continue
-      const hit =
-        (st.ip ? all.find((x) => x.ip === st.ip && x.id !== d.id) : undefined) ??
-        all.find((x) => x.id !== d.id && x.mac && macNear(x.mac, st.mac))
+      const hit = matchStation(st, all, survey.stations, d.id)
       if (hit && hit.model !== st.model) {
         await db.from('network_devices').update({ model: st.model }).eq('id', hit.id)
         named += 1
