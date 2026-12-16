@@ -16,6 +16,8 @@
 --   payment_gateways, sms_devices, customer_otp
 -- and the company's own row, apart from is_demo and demo_reset_at.
 --
+-- (The restore itself is replaced by 0083, which keeps every check on.)
+--
 -- ONLY EVER A DEMO COMPANY. Both functions refuse any company whose is_demo
 -- is not true, whoever calls them, and only the server's own key may call
 -- them. Restoring turns off triggers and foreign-key checks for that one
