@@ -885,11 +885,11 @@ export async function surveyOneRadio(companyId: number, deviceId: number): Promi
   const db = tenantClient()
   const { data: row } = await db
     .from('network_devices')
-    .select('id, company_id, name, ip, found_via, site_id, snmp, radio_login_id, kind, model, kind_set_by_user')
+    .select('id, company_id, name, ip, found_via, site_id, snmp, radio_login_id, kind, model, kind_set_by_user, customer_id')
     .eq('company_id', companyId)
     .eq('id', deviceId)
     .maybeSingle()
-  const d = row as (DeviceRow & { kind: string; model: string | null; kind_set_by_user: boolean }) | null
+  const d = row as (DeviceRow & { kind: string; model: string | null; kind_set_by_user: boolean; customer_id: number | null }) | null
   if (!d) return { ok: false, outcome: 'failed', message: 'That device is not on your list.' }
   const logins = await loginsFor(companyId, d.radio_login_id)
   if (!logins.length) return { ok: false, outcome: 'failed', message: 'Save the radios’ login first.' }
@@ -927,11 +927,18 @@ export async function surveyOneRadio(companyId: number, deviceId: number): Promi
     patch.name = survey.name.slice(0, 80)
     changes.push('named ' + survey.name)
   }
+  // Only devices on the gear list are signed in to, so a station here is the
+  // far end of a link, never a customer's radio. A link stays a link; an
+  // "access point" that is really a station becomes a link; anything that is
+  // really an access point becomes one.
   if (!d.kind_set_by_user && survey.mode) {
+    const airfiber = /airfiber/i.test(survey.model ?? '')
+    // A station linked to a customer is that customer's radio.
     const want =
-      survey.mode === 'ap' ? (survey.ptp ? 'backhaul' : 'ap') : survey.ptp ? 'backhaul' : 'cpe'
-    // A link stays a link whichever end this is; otherwise the radio decides.
-    if (d.kind !== want && !(d.kind === 'backhaul' && survey.ptp) && ['ap', 'cpe', 'backhaul', 'other'].includes(d.kind)) {
+      survey.mode === 'station' && d.customer_id != null && !airfiber
+        ? 'cpe'
+        : d.kind === 'backhaul' || airfiber || survey.ptp || survey.mode === 'station' ? 'backhaul' : 'ap'
+    if (d.kind !== want && ['ap', 'cpe', 'other'].includes(d.kind)) {
       patch.kind = want
       changes.push(d.kind + ' → ' + want)
     }
