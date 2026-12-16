@@ -601,6 +601,16 @@ export async function loadOnuDetail(oltId: number, onuId: string): Promise<OnuDe
   if ('error' in r) return { ok: false, error: r.error ?? 'Could not reach the OLT.' }
   try {
     const detail = await r.driver.onuDetail(r.target, r.login, String(onuId))
+    // What the ONU says it is beats the type it was registered under.
+    const model = (detail.model ?? '').trim().slice(0, 80)
+    if (model && model.toUpperCase() !== 'GENERIC' && detail.sn) {
+      await tenantClient()
+        .from('network_devices')
+        .update({ model, survey_at: new Date().toISOString(), survey_note: null })
+        .eq('company_id', session.company.id)
+        .eq('serial', detail.sn.toUpperCase())
+        .then(() => undefined, () => undefined)
+    }
     const [signal, drops, usage] = await Promise.all([
       signalHistory(session.company.id, r.olt.id, detail.sn),
       dropHistory(session.company.id, r.olt.id, detail.sn),

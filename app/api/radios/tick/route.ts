@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 
 import { readRadios, runRadioJobs, surveyRadios } from '@/lib/network/radio-jobs'
+import { readOnuModels } from '@/lib/olt/onu-models'
 
 /**
  * Radios & SNMP, for the usage ticker's second loop (every minute).
@@ -49,11 +50,16 @@ export async function POST(req: NextRequest) {
       lastRead = Date.now()
       read = await readRadios(60_000)
     }
-    const jobs = await runRadioJobs(150_000)
+    const jobs = await runRadioJobs(100_000)
     // Signing in to access points to see what they are and who is on them;
     // each is read again after a day.
-    const survey = await surveyRadios(60_000)
-    return NextResponse.json({ ok: true, ...read, ...jobs, ...survey })
+    const survey = await surveyRadios(55_000)
+    // Each ONU's own model, asked through its OLT (lib/olt/onu-models.ts).
+    const onus = await readOnuModels(55_000).catch((err) => {
+      console.error('[onu-models] pass failed:', err instanceof Error ? err.message : String(err))
+      return { read: 0, named: 0 }
+    })
+    return NextResponse.json({ ok: true, ...read, ...jobs, ...survey, onus })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     console.error('[radios] pass failed:', message)

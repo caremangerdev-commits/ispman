@@ -1282,6 +1282,33 @@ export const zte: OltDriver = {
     }
   },
 
+  async onuModels(target, creds, ids, stopAt): Promise<Record<string, string | null>> {
+    const out: Record<string, string | null> = {}
+    const wanted = ids.filter((id) => ONU_ID.test(id))
+    if (!wanted.length) return out
+    const started = Date.now()
+    const session = new TelnetSession(target)
+    timed(session)
+    await session.open()
+    try {
+      await login(session, creds)
+      await run(session, 'terminal length 0')
+      for (const id of wanted) {
+        if (Date.now() > stopAt) break
+        // What the ONU itself says it is, e.g. "Model : F663NV3a". An
+        // offline ONU answers with nothing.
+        const equip = await run(session, 'show gpon remote-onu equip ' + id)
+        const m =
+          /^\s*Model\s*:[ \t]*(.*)$/im.exec(equip)?.[1] ?? /^\s*Equipment ID\s*:[ \t]*(.*)$/im.exec(equip)?.[1]
+        out[id] = real(m?.trim())
+      }
+      return out
+    } finally {
+      logTimings(session, 'ONU models (' + Object.keys(out).length + ') on ' + target.host + ':' + target.port, started)
+      session.close()
+    }
+  },
+
   async onuDetail(target, creds, id): Promise<OltOnuDetail> {
     if (!ONU_ID.test(id)) throw new CliError('That is not an ONU on this OLT.')
     const started = Date.now()

@@ -297,6 +297,12 @@ export type OltDriver = {
    */
   listOnus(target: CliTarget, creds: OltLogin, opts?: { quick?: boolean }): Promise<OltOnuLists>
   onuDetail(target: CliTarget, creds: OltLogin, id: string): Promise<OltOnuDetail>
+  /**
+   * What each ONU says it is (its own model), several in one session. Reads
+   * only. A brand without it is asked through onuDetail, one at a time.
+   * ONUs not reached before `stopAt` are left out of the answer.
+   */
+  onuModels?(target: CliTarget, creds: OltLogin, ids: string[], stopAt: number): Promise<Record<string, string | null>>
   onuAction(target: CliTarget, creds: OltLogin, id: string, action: OltOnuAction): Promise<void>
   /**
    * Let ONUs on. Each item may say how its traffic is carried; without one,
