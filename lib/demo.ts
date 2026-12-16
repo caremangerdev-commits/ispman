@@ -90,3 +90,63 @@ export function appOrigin(): string {
 export function demoLink(token: string): string {
   return appOrigin() + '/demo/' + token
 }
+
+/* ----------------------------------------------------------------------------
+ * The nightly reset (migration 0082)
+ * ------------------------------------------------------------------------- */
+
+/** Saves the demo company as it is now as the starting point it is put back to. */
+export async function saveDemoStartingPoint(companyId: number): Promise<number> {
+  const { data, error } = await createAdminClient().rpc('demo_snapshot_take', { p_company: companyId })
+  if (error) throw new Error(error.message)
+  return Number(data) || 0
+}
+
+/** Puts the demo company back to its starting point, dates moved up to today. */
+export async function resetDemoCompany(companyId: number): Promise<number> {
+  const { data, error } = await createAdminClient().rpc('demo_reset', { p_company: companyId })
+  if (error) throw new Error(error.message)
+  return Number(data) || 0
+}
+
+/** When the demo company was last put back, and whether a starting point exists. */
+export async function demoResetState(companyId: number): Promise<{ resetAt: string | null; savedAt: string | null }> {
+  const db = createAdminClient()
+  const [{ data: c }, { data: s }] = await Promise.all([
+    db.from('companies').select('demo_reset_at').eq('id', companyId).maybeSingle(),
+    db.from('demo_snapshot').select('taken_at').eq('company_id', companyId).limit(1).maybeSingle(),
+  ])
+  return {
+    resetAt: (c as { demo_reset_at?: string | null } | null)?.demo_reset_at ?? null,
+    savedAt: (s as { taken_at?: string } | null)?.taken_at ?? null,
+  }
+}
+
+const jamaicaDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/Jamaica' })
+const jamaicaHour = (d: Date) => Number(d.toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/Jamaica' }))
+
+/**
+ * Called every minute by the radios ticker: between 3 and 4 in the morning
+ * (Jamaica), each demo company not yet put back today is put back.
+ */
+export async function nightlyDemoReset(): Promise<number> {
+  const now = new Date()
+  if (jamaicaHour(now) !== 3) return 0
+  const { data, error } = await createAdminClient()
+    .from('companies')
+    .select('id, name, demo_reset_at')
+    .eq('is_demo', true)
+  if (error || !data?.length) return 0
+  let done = 0
+  for (const c of data as { id: number; name: string; demo_reset_at: string | null }[]) {
+    if (c.demo_reset_at && jamaicaDay(new Date(c.demo_reset_at)) === jamaicaDay(now)) continue
+    try {
+      const rows = await resetDemoCompany(c.id)
+      console.log('[demo] put', c.name, 'back to its starting point:', rows, 'rows')
+      done += 1
+    } catch (err) {
+      console.error('[demo] could not reset', c.name + ':', err instanceof Error ? err.message : String(err))
+    }
+  }
+  return done
+}

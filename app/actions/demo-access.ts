@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 
 import { isEmail } from '@/lib/email'
-import { DEMO_LOGIN_DOMAIN, demoCompany, demoLink } from '@/lib/demo'
+import { DEMO_LOGIN_DOMAIN, demoCompany, demoLink, resetDemoCompany, saveDemoStartingPoint } from '@/lib/demo'
 import { getSession } from '@/lib/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -192,4 +192,34 @@ export async function resendDemoAccess(id: number): Promise<DemoResult> {
   if (!row.contact_email) return { ok: false, error: 'No email address was given for this person.' }
   const err = await sendInvite(row.contact_email, row.name, demoLink(row.token), row.expires_at)
   return err ? { ok: false, error: err } : { ok: true, emailed: true }
+}
+
+export type DemoDataResult = { ok: true; message: string } | { ok: false; error: string }
+
+/** Puts the demo company back to its starting point now. */
+export async function resetDemoNow(): Promise<DemoDataResult> {
+  await operator()
+  const company = await demoCompany()
+  if (!company) return { ok: false, error: 'No demo company is set up.' }
+  try {
+    await resetDemoCompany(company.id)
+  } catch (err) {
+    return { ok: false, error: 'Could not reset: ' + (err instanceof Error ? err.message : String(err)) }
+  }
+  revalidatePath('/superadmin/demo')
+  return { ok: true, message: company.name + ' is back to its starting point.' }
+}
+
+/** Saves the demo company as it is now as the starting point. */
+export async function saveDemoNow(): Promise<DemoDataResult> {
+  await operator()
+  const company = await demoCompany()
+  if (!company) return { ok: false, error: 'No demo company is set up.' }
+  try {
+    await saveDemoStartingPoint(company.id)
+  } catch (err) {
+    return { ok: false, error: 'Could not save: ' + (err instanceof Error ? err.message : String(err)) }
+  }
+  revalidatePath('/superadmin/demo')
+  return { ok: true, message: company.name + ' as it is now is the new starting point.' }
 }

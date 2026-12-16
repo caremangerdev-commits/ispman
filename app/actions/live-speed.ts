@@ -1,6 +1,7 @@
 'use server'
 
 import { routerLoginFor } from '@/lib/data/router-logins'
+import { isDemoCompany } from '@/lib/demo'
 import { can } from '@/lib/permissions'
 import { withRouter } from '@/lib/routeros/api'
 import { getSession } from '@/lib/session'
@@ -48,6 +49,20 @@ export async function customerLiveSpeed(customerId: number, readings = 5): Promi
     return { ok: false, reason: 'error', error: 'You do not have permission to see this.' }
   }
   const companyId = session.company.id
+
+  // The demo company has no router to ask: a believable reading instead,
+  // moving a little each time, under a 25/5 Mbps plan.
+  if (await isDemoCompany(companyId)) {
+    const now = Date.now()
+    const seed = Number(customerId) % 7
+    const samples: SpeedSample[] = Array.from({ length: Math.max(1, Math.min(8, Math.round(readings))) }, (_, i) => ({
+      at: now + i * 1500,
+      down: Math.round((4 + seed + Math.random() * 9) * 1e6),
+      up: Math.round((0.6 + Math.random() * 1.8) * 1e6),
+    }))
+    await new Promise((r) => setTimeout(r, 1200))
+    return { ok: true, samples, limitDown: 25e6, limitUp: 5e6, router: 'Core router' }
+  }
 
   const { data, error } = await tenantClient()
     .from('usage_state')

@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { readRadios, runRadioJobs, surveyRadios } from '@/lib/network/radio-jobs'
 import { readOnuModels } from '@/lib/olt/onu-models'
+import { nightlyDemoReset } from '@/lib/demo'
 
 /**
  * Radios & SNMP, for the usage ticker's second loop (every minute).
@@ -45,6 +46,8 @@ export async function POST(req: NextRequest) {
 
   busy = true
   try {
+    // The demo company, put back to its starting point once a night.
+    await nightlyDemoReset().catch((err) => console.error('[demo] nightly reset failed:', err instanceof Error ? err.message : String(err)))
     let read = { read: 0, silent: 0 }
     if (Date.now() - lastRead > 270_000) {
       lastRead = Date.now()

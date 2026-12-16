@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
 
 import { DemoAccessManager, type DemoRow } from '@/components/platform/DemoAccessManager'
-import { DEMO_COLUMNS, demoCompany, demoIsLive, demoLink, type DemoAccess } from '@/lib/demo'
+import { DEMO_COLUMNS, demoCompany, demoIsLive, demoLink, demoResetState, type DemoAccess } from '@/lib/demo'
+import { DemoDataControls } from '@/components/platform/DemoDataControls'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 export const metadata: Metadata = { title: 'Demo access · ISPMan' }
@@ -10,6 +11,7 @@ export const dynamic = 'force-dynamic'
 export default async function DemoAccessPage() {
   // Access is enforced by app/superadmin/layout.tsx and again in every action.
   const company = await demoCompany()
+  const state = company ? await demoResetState(company.id).catch(() => ({ resetAt: null, savedAt: null })) : null
   const { data, error } = await createAdminClient()
     .from('demo_access')
     .select(DEMO_COLUMNS)
@@ -47,7 +49,10 @@ export default async function DemoAccessPage() {
           No demo company yet. Migration 0080 marks Northwind as the demo.
         </p>
       ) : (
-        <DemoAccessManager rows={rows} />
+        <>
+          <DemoDataControls name={company.name} resetAt={state?.resetAt ?? null} savedAt={state?.savedAt ?? null} />
+          <DemoAccessManager rows={rows} />
+        </>
       )}
     </div>
   )

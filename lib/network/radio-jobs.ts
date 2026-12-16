@@ -12,6 +12,7 @@ import { checkRadioWeb, enableSnmpWeb, surveyRadioWeb } from '@/lib/network/airo
 import { ensureRadioForwards, radioWebPort } from '@/lib/network/radio-forward'
 import { readRadio, readStations, snmpAnswers, type RadioReading, type Station } from '@/lib/network/radio-snmp'
 import { deviceCustomers } from '@/lib/data/customer-devices'
+import { isDemoCompany } from '@/lib/demo'
 import { tenantClient } from '@/lib/supabase/tenant'
 
 /**
@@ -740,7 +741,13 @@ export async function apView(companyId: number, deviceId: number): Promise<ApVie
   } | null
   if (!d) return { ok: false, error: 'That device is not on your list.' }
   let live: { model: string | null; stations: Station[] } | null = null
-  if (d.snmp_state === 'on' && d.forward_port && d.found_via) {
+  // The demo company's radios are not real: show the list saved with them.
+  if (await isDemoCompany(companyId)) {
+    const { data: sv } = await tenantClient().from('network_devices').select('survey').eq('id', d.id).maybeSingle()
+    const stored = (sv as { survey: { stations?: Station[] } | null } | null)?.survey?.stations ?? []
+    live = { model: d.model, stations: stored }
+  }
+  if (!live && d.snmp_state === 'on' && d.forward_port && d.found_via) {
     const main = await fullLogin(companyId)
     const router = await routerLoginFor(companyId, d.found_via)
     if (main && router) {
@@ -829,6 +836,23 @@ export async function customerSignal(companyId: number, customerId: number): Pro
   ].filter((m): m is string => !!m).map((m) => m.toUpperCase())
   const ips = radios.map((r) => r.ip).filter((x): x is string => !!x)
   if (!radios.length) return { ok: false, reason: 'no_radio' }
+
+  // The demo company: read the station lists saved on its access points.
+  if (await isDemoCompany(companyId)) {
+    const { data: saved } = await db
+      .from('network_devices')
+      .select('id, name, survey')
+      .eq('company_id', companyId)
+      .in('kind', ['ap', 'backhaul'])
+      .not('survey', 'is', null)
+    for (const ap of (saved ?? []) as { id: number; name: string; survey: { stations?: Station[] } }[]) {
+      const st = (ap.survey.stations ?? []).find(
+        (x) => macs.some((m) => macNear(m, x.mac)) || (x.ip != null && ips.includes(x.ip))
+      )
+      if (st) return { ok: true, ap: { id: ap.id, name: ap.name }, station: st }
+    }
+    return { ok: false, reason: 'not_found', checked: (saved ?? []).length }
+  }
 
   const { data: aps } = await db
     .from('network_devices')
