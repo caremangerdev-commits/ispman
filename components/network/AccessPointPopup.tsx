@@ -178,8 +178,14 @@ export function AccessPointPopup({ deviceId, name, onClose }: { deviceId: number
                 {view.ap.reading?.ssid ? ', network ' + view.ap.reading.ssid : ''}
                 {view.ap.reading?.frequency ? ', ' + view.ap.reading.frequency + ' MHz' : ''}
               </p>
+              {view.savedAt ? (
+                <p className="rounded-md bg-red-950/40 px-2 py-1 text-red-200">
+                  The access point did not answer. These are the radios connected when ISPMan last read it,{' '}
+                  {new Date(view.savedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.
+                </p>
+              ) : null}
               <p>
-                {view.radios.length} radio{view.radios.length === 1 ? '' : 's'} connected
+                {view.radios.length} radio{view.radios.length === 1 ? '' : 's'} {view.savedAt ? 'were connected' : 'connected'}
                 {view.ap.reading?.uptimeSeconds != null ? ', up ' + since(view.ap.reading.uptimeSeconds) : ''}
                 {view.ap.reading?.load1 != null ? ', load ' + view.ap.reading.load1 : ''}
                 {view.ap.reading?.inBps != null

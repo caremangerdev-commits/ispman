@@ -658,6 +658,8 @@ export type ApView =
       ap: { id: number; name: string; ip: string | null; model: string | null; reading: RadioReading | null; readAt: string | null }
       radios: ConnectedRadio[]
       pictures: Record<string, string>
+      /** Set when the access point did not answer: the list is the one saved then. */
+      savedAt?: string | null
     }
   | { ok: false; error: string }
 
@@ -755,12 +757,20 @@ export async function apView(companyId: number, deviceId: number): Promise<ApVie
     }
   }
   // No SNMP, or it did not answer: sign in and read the list from the radio.
+  let savedAt: string | null = null
   if (!live) {
     const step = await surveyOneRadio(companyId, d.id)
-    if (!step.ok) {
-      return { ok: false, error: step.message }
+    if (step.ok) {
+      live = { model: step.survey.model, stations: step.survey.stations }
+    } else {
+      // Offline, or it refused: who was connected the last time it answered,
+      // which for an offline access point is exactly who it has let down.
+      const { data: sv } = await tenantClient().from('network_devices').select('survey').eq('id', d.id).maybeSingle()
+      const stored = (sv as { survey: { at?: string; stations?: Station[] } | null } | null)?.survey
+      if (!stored?.stations?.length) return { ok: false, error: step.message }
+      live = { model: d.model, stations: stored.stations }
+      savedAt = stored.at ?? null
     }
-    live = { model: step.survey.model, stations: step.survey.stations }
   }
 
   let model = d.model
@@ -793,6 +803,7 @@ export async function apView(companyId: number, deviceId: number): Promise<ApVie
     ap: { id: d.id, name: d.name, ip: d.ip, model, reading: d.snmp, readAt: d.snmp_read_at },
     radios,
     pictures: await picturesFor(companyId, [model ?? '', ...radios.map((r) => r.model ?? '')]),
+    savedAt,
   }
 }
 

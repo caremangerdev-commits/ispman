@@ -43,6 +43,8 @@ export type InventoryRow = {
   /** Set for rows that live in the devices table and can be edited here. */
   deviceId: number | null
   status: 'up' | 'down' | null
+  /** When a device's status last changed, where ISPMan knows it. */
+  statusSince?: string | null
   /** How to put this row at a site: which table, which id. */
   place: { table: 'device' | 'olt' | 'router'; id: number }
   siteId: number | null

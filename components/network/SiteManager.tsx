@@ -146,7 +146,14 @@ function Status({ s }: { s: InventoryRow['status'] }) {
 }
 
 /** The whole network at a glance, above the site cards. */
-function Overview({ sites, gear, radios }: { sites: number; gear: InventoryRow[]; radios: SiteRadios }) {
+function Overview({
+  sites, gear, radios, onOffline,
+}: {
+  sites: number
+  gear: InventoryRow[]
+  radios: SiteRadios
+  onOffline: () => void
+}) {
   const up = gear.filter((r) => r.status === 'up').length
   const down = gear.filter((r) => r.status === 'down').length
   const unknown = gear.length - up - down
@@ -158,12 +165,24 @@ function Overview({ sites, gear, radios }: { sites: number; gear: InventoryRow[]
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div className={cell}><p className={num + ' text-white'}>{sites}</p><p className={lbl}>{sites === 1 ? 'Site' : 'Sites'}</p></div>
       <div className={cell}><p className={num + ' text-green-400'}>{up}</p><p className={lbl}>Devices online</p></div>
-      <div className={cell + (down ? ' border-red-900/60 bg-red-950/20' : '')}>
-        <p className={num + (down ? ' text-red-400' : ' text-gray-500')}>{down}</p>
-        <p className={lbl}>
-          Devices offline{hit ? <span className="font-semibold text-red-300"> · {hit} {hit === 1 ? 'customer' : 'customers'} affected</span> : null}
-        </p>
-      </div>
+      {down ? (
+        <button
+          type="button"
+          onClick={onOffline}
+          className={cell + ' border-red-900/60 bg-red-950/20 text-left transition hover:border-red-700 hover:bg-red-950/40'}
+        >
+          <p className={num + ' text-red-400'}>{down}</p>
+          <p className={lbl}>
+            Devices offline{hit ? <span className="font-semibold text-red-300"> · {hit} {hit === 1 ? 'customer' : 'customers'} affected</span> : null}
+            <span className="ml-1 text-red-300/80">· See which</span>
+          </p>
+        </button>
+      ) : (
+        <div className={cell}>
+          <p className={num + ' text-gray-500'}>0</p>
+          <p className={lbl}>Devices offline</p>
+        </div>
+      )}
       <div className={cell}><p className={num + ' text-gray-400'}>{unknown}</p><p className={lbl}>Not checked yet</p></div>
     </div>
   )
@@ -334,6 +353,77 @@ function CustomerList({ list }: { list: SiteRadios['bySite'][number] }) {
   )
 }
 
+const since = (iso: string | null | undefined) => {
+  if (!iso) return null
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return mins + ' min'
+  const h = Math.round(mins / 60)
+  if (h < 48) return h + (h === 1 ? ' hour' : ' hours')
+  return Math.round(h / 24) + ' days'
+}
+
+/** Every offline device, the ones leaving most customers without service first. */
+function OfflineList({
+  rows, radios, siteName, onAccessPoint, onSite,
+}: {
+  rows: InventoryRow[]
+  radios: SiteRadios
+  siteName: (id: number | null) => string
+  onAccessPoint: (r: InventoryRow) => void
+  onSite: (id: number) => void
+}) {
+  const hitOf = (r: InventoryRow) => (r.deviceId != null ? radios.byDevice[r.deviceId]?.customers ?? 0 : 0)
+  const list = [...rows].sort((a, b) => hitOf(b) - hitOf(a) || rank(a.kind) - rank(b.kind) || a.name.localeCompare(b.name))
+  return (
+    <ul className="-mx-1 max-h-[65vh] divide-y divide-gray-800 overflow-y-auto">
+      {list.map((r) => {
+        const hit = hitOf(r)
+        const ago = since(r.statusSince)
+        return (
+          <li key={r.key} className="flex items-center gap-3 px-1 py-3">
+            <span className="flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white/90">
+              {equipmentPicture({ kind: r.kind, brand: r.brand, model: r.model, serial: null }) ? (
+                <DeviceAvatar kind={r.kind} brand={r.brand} model={r.model} size="sm" />
+              ) : (
+                <DeviceIcon kind={r.kind} className="h-6 w-6 text-gray-500" />
+              )}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-white">{r.name}</span>
+              <span className="block truncate text-xs text-gray-500">{subtitle(r)}</span>
+              <span className="block text-xs">
+                {r.siteId != null ? (
+                  <button type="button" onClick={() => onSite(r.siteId as number)} className="font-medium text-blue-400 hover:text-blue-300">
+                    {siteName(r.siteId)}
+                  </button>
+                ) : (
+                  <span className="text-gray-500">Not at a site</span>
+                )}
+                {ago ? <span className="text-gray-500"> · offline {ago}</span> : null}
+                {hit ? <span className="font-semibold text-red-300"> · {hit} {hit === 1 ? 'customer' : 'customers'} affected</span> : null}
+              </span>
+            </span>
+            {isRadio(r) && hit ? (
+              <button
+                type="button"
+                onClick={() => onAccessPoint(r)}
+                className="shrink-0 rounded-md bg-gray-800 px-2 py-1 text-[11px] font-semibold text-gray-300 hover:bg-gray-700"
+              >
+                Who is affected
+              </button>
+            ) : r.href ? (
+              <Link href={r.href} className="shrink-0 rounded-md bg-gray-800 px-2 py-1 text-[11px] font-semibold text-gray-300 hover:bg-gray-700">
+                Open
+              </Link>
+            ) : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 type Tab = 'devices' | 'customers' | 'ports'
 
 export function SiteManager({
@@ -351,6 +441,7 @@ export function SiteManager({
   const [adding, setAdding] = useState(false)
   const [ap, setAp] = useState<InventoryRow | null>(null)
   const [tab, setTab] = useState<Tab>('devices')
+  const [offlineOpen, setOfflineOpen] = useState(false)
   const name = new Map(sites.map((s) => [s.id, s.name]))
   const gear = rows.filter((r) => atSiteKind(r.kind))
   const loose = gear.filter((r) => r.siteId == null)
@@ -442,7 +533,9 @@ export function SiteManager({
         ) : null}
       </div>
 
-      {sites.length || gear.length ? <Overview sites={sites.length} gear={gear} radios={radios} /> : null}
+      {sites.length || gear.length ? (
+        <Overview sites={sites.length} gear={gear} radios={radios} onOffline={() => setOfflineOpen(true)} />
+      ) : null}
 
       {sites.length === 0 ? (
         <div className="rounded-xl border border-gray-800 bg-gray-900 px-5 py-10 text-center">
@@ -556,6 +649,24 @@ export function SiteManager({
             />
           </div>
         </details>
+      ) : null}
+
+      {offlineOpen ? (
+        <Modal title={'Offline devices (' + gear.filter((r) => r.status === 'down').length + ')'} onClose={() => setOfflineOpen(false)}>
+          <OfflineList
+            rows={gear.filter((r) => r.status === 'down')}
+            radios={radios}
+            siteName={(id) => (id != null ? name.get(id) ?? 'A removed site' : 'Not at a site')}
+            onAccessPoint={(r) => {
+              setOfflineOpen(false)
+              setAp(r)
+            }}
+            onSite={(id) => {
+              setOfflineOpen(false)
+              choose(id)
+            }}
+          />
+        </Modal>
       ) : null}
 
       {ap && ap.deviceId != null ? (
