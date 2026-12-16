@@ -43,6 +43,9 @@ const PUBLIC_PATHS = [
   // ISPMan's own ACS asking what an ONU should have. Authorizes itself with
   // ACS_SHARED_SECRET (app/api/acs/config).
   '/api/acs/config',
+  // The public website's "Book a demo" form (app/api/demo-request): a visitor
+  // with no account. It only sends an email to the platform inbox.
+  '/api/demo-request',
 ]
 
 /**
