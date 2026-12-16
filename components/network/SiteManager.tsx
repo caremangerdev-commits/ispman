@@ -262,14 +262,23 @@ export function SiteManager({
 
   // The chosen tile lives in the address (?site=3, or ?site=none), so a reload
   // or a link keeps it. With nothing chosen, the first site with equipment.
-  const raw = params.get('site')
   const firstWithGear = sites.find((s) => gear.some((r) => r.siteId === s.id))?.id ?? sites[0]?.id ?? null
-  const chosen: number | 'none' | null =
-    raw === 'none' ? 'none' : raw && sites.some((s) => String(s.id) === raw) ? Number(raw) : firstWithGear ?? (loose.length ? 'none' : null)
+  const initial = (): number | 'none' | null => {
+    const raw = params.get('site')
+    if (raw === 'none' && loose.length) return 'none'
+    if (raw && sites.some((s) => String(s.id) === raw)) return Number(raw)
+    return firstWithGear ?? (loose.length ? 'none' : null)
+  }
+  const [chosen, setChosen] = useState<number | 'none' | null>(initial)
   const choose = (v: number | 'none') => {
-    const q = new URLSearchParams(params.toString())
-    q.set('site', String(v))
-    router.replace('?' + q.toString(), { scroll: false })
+    setChosen(v)
+    try {
+      const u = new URL(window.location.href)
+      u.searchParams.set('site', String(v))
+      window.history.replaceState(window.history.state, '', u.toString())
+    } catch {
+      // the address is only a convenience
+    }
   }
 
   if (!ready) {
