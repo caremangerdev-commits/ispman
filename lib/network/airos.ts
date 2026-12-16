@@ -176,3 +176,123 @@ export async function enableSnmp(
   }
   return { applied: out.includes('ISPMAN_APPLYING'), firmware: look.firmware, model: look.model ?? null }
 }
+
+/* ----------------------------------------------------------------------------
+ * A survey: what the radio is, and who is connected to it. Changes nothing.
+ * ------------------------------------------------------------------------- */
+
+export type SurveyStation = {
+  mac: string
+  ip: string | null
+  /** The connected radio's own name (its hostname). */
+  name: string | null
+  /** The connected radio's model, as it told the access point. */
+  model: string | null
+  signal: number | null
+  noise: number | null
+  ccq: number | null
+  distance: number | null
+  txRate: number | null
+  rxRate: number | null
+  connectedSeconds: number | null
+}
+
+export type Survey = {
+  model: string | null
+  name: string | null
+  /** 'ap' for an access point, 'station' for a customer radio or a link's far end. */
+  mode: 'ap' | 'station' | null
+  /** Point to point (a link) rather than point to multipoint. */
+  ptp: boolean
+  firmware: string | null
+  stations: SurveyStation[]
+}
+
+const n = (v: unknown): number | null => {
+  const x = typeof v === 'string' ? Number(v) : v
+  return typeof x === 'number' && Number.isFinite(x) ? x : null
+}
+const s = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : null)
+const macOf = (v: unknown): string | null => {
+  const t = typeof v === 'string' ? v.trim().toUpperCase() : ''
+  return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(t) ? t : null
+}
+
+/** Rates as airOS gives them: Mbps on airOS 8, sometimes kbps on older ones. To bps. */
+const rate = (v: unknown): number | null => {
+  const x = n(v)
+  if (x === null) return null
+  return x > 10_000 ? x * 1000 : x * 1_000_000
+}
+
+/** The station list airOS prints (wstalist) or serves (/sta.cgi), into one shape. */
+export function parseStations(raw: unknown): SurveyStation[] {
+  if (!Array.isArray(raw)) return []
+  const out: SurveyStation[] = []
+  for (const r of raw as Record<string, unknown>[]) {
+    if (!r || typeof r !== 'object') continue
+    const mac = macOf(r.mac)
+    if (!mac) continue
+    const remote = (r.remote && typeof r.remote === 'object' ? r.remote : {}) as Record<string, unknown>
+    const airmax = (r.airmax && typeof r.airmax === 'object' ? r.airmax : {}) as Record<string, unknown>
+    const ip = s(r.lastip)
+    out.push({
+      mac,
+      ip: ip && ip !== '0.0.0.0' ? ip : null,
+      name: s(remote.hostname) ?? s(r.name),
+      model: s(remote.platform) ?? s(remote.devmodel) ?? s(r.platform) ?? null,
+      signal: n(r.signal),
+      noise: n(r.noisefloor) ?? n(remote.noisefloor),
+      ccq: n(r.ccq) ?? n(airmax.quality),
+      distance: n(r.distance),
+      txRate: rate(r.tx_rate ?? r.tx),
+      rxRate: rate(r.rx_rate ?? r.rx),
+      connectedSeconds: n(r.uptime),
+    })
+  }
+  return out.sort((a, b) => (b.signal ?? -999) - (a.signal ?? -999))
+}
+
+/** "ap-ptmp", "sta-ptp", "master", "managed"... to what the radio is. */
+export function modeOf(raw: string | null): { mode: 'ap' | 'station' | null; ptp: boolean } {
+  const t = (raw ?? '').toLowerCase()
+  const ptp = /ptp(?!mp)/.test(t)
+  if (/^ap|master|repeater/.test(t)) return { mode: 'ap', ptp }
+  if (/^sta|managed|station/.test(t)) return { mode: 'station', ptp }
+  return { mode: null, ptp }
+}
+
+/** Logs in and reads what the radio is and who is connected. Changes nothing. */
+export async function surveyRadio(login: RadioLogin): Promise<Survey> {
+  const out = await run(
+    login,
+    'echo ISPMAN_B; grep "^board.name=" /etc/board.info 2>/dev/null; ' +
+      'echo ISPMAN_V; cat /etc/version 2>/dev/null; echo; ' +
+      'echo ISPMAN_C; grep -E "^(radio\\.1\\.mode|wireless\\.1\\.mode|resolv\\.host\\.1\\.name)=" /tmp/system.cfg 2>/dev/null; ' +
+      'echo ISPMAN_M; mca-status 2>/dev/null | grep -E "^(deviceName|wlanOpmode)"; ' +
+      'echo ISPMAN_W; wstalist 2>/dev/null; echo; echo ISPMAN_END',
+    40_000
+  )
+  const part = (a: string, b: string) => out.split(a)[1]?.split(b)[0] ?? ''
+  const board = /board\.name=([^\n]+)/.exec(part('ISPMAN_B', 'ISPMAN_V'))?.[1]?.trim() || null
+  const fw = part('ISPMAN_V', 'ISPMAN_C').trim().split('\n')[0]?.trim() || null
+  const cfg = part('ISPMAN_C', 'ISPMAN_M')
+  const mca = part('ISPMAN_M', 'ISPMAN_W')
+  const opmode = /wlanOpmode=([^\s,]+)/.exec(mca)?.[1] ?? /radio\.1\.mode=(\S+)/.exec(cfg)?.[1] ?? /wireless\.1\.mode=(\S+)/.exec(cfg)?.[1] ?? null
+  const platform = /platform=([^,\n]+)/.exec(mca)?.[1]?.trim() || null
+  const name = /deviceName=([^,\n]+)/.exec(mca)?.[1]?.trim() || /resolv\.host\.1\.name=(\S+)/.exec(cfg)?.[1] || null
+  let stations: SurveyStation[] = []
+  const w = part('ISPMAN_W', 'ISPMAN_END').trim()
+  if (w.startsWith('[')) {
+    try {
+      stations = parseStations(JSON.parse(w))
+    } catch {
+      stations = []
+    }
+  }
+  if (!board && !platform && !opmode && !w) {
+    throw new RadioError('not_airos', 'Logged in, but this is not an airOS radio.')
+  }
+  const m = modeOf(opmode)
+  return { model: board || platform, name, mode: m.mode, ptp: m.ptp, firmware: fw && !fw.startsWith('ISPMAN') ? fw : null, stations }
+}

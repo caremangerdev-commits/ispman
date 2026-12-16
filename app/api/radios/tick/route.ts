@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { readRadios, runRadioJobs } from '@/lib/network/radio-jobs'
+import { readRadios, runRadioJobs, surveyRadios } from '@/lib/network/radio-jobs'
 
 /**
  * Radios & SNMP, for the usage ticker's second loop (every minute).
@@ -49,8 +49,11 @@ export async function POST(req: NextRequest) {
       lastRead = Date.now()
       read = await readRadios(60_000)
     }
-    const jobs = await runRadioJobs(180_000)
-    return NextResponse.json({ ok: true, ...read, ...jobs })
+    const jobs = await runRadioJobs(150_000)
+    // Signing in to access points to see what they are and who is on them;
+    // each is read again after a day.
+    const survey = await surveyRadios(60_000)
+    return NextResponse.json({ ok: true, ...read, ...jobs, ...survey })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     console.error('[radios] pass failed:', message)

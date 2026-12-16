@@ -6,9 +6,12 @@ import {
   RadioError,
   cleanCfgValue,
   cleanCommunity,
+  modeOf,
+  parseStations,
   type EnableResult,
   type RadioLogin,
   type RadioLook,
+  type Survey,
 } from '@/lib/network/airos'
 
 /**
@@ -141,4 +144,40 @@ export async function enableSnmpWeb(
   }
   const applied = await request(login, 'POST', '/apply.cgi', { apply: 'yes' }, session, 30_000).catch(() => null)
   return { applied: applied !== null && applied.status === 200, firmware: null }
+}
+
+/** The same survey as lib/network/airos.ts#surveyRadio, through the web page. Changes nothing. */
+export async function surveyRadioWeb(login: RadioLogin): Promise<Survey> {
+  const session = await signIn(login)
+  const st = await request(login, 'GET', '/status.cgi', null, session)
+  if (st.status !== 200) throw new RadioError('not_airos', 'The radio’s web page did not give its status (HTTP ' + st.status + ').')
+  let status: Record<string, Record<string, unknown>> = {}
+  try {
+    status = JSON.parse(st.body)
+  } catch {
+    throw new RadioError('not_airos', 'The radio’s status page was not airOS.')
+  }
+  const host = status.host ?? {}
+  const wireless = status.wireless ?? {}
+  const m = modeOf(typeof wireless.mode === 'string' ? wireless.mode : null)
+  let stations: Survey['stations'] = []
+  if (m.mode === 'ap') {
+    const sta = await request(login, 'GET', '/sta.cgi', null, session).catch(() => null)
+    if (sta && sta.status === 200) {
+      try {
+        stations = parseStations(JSON.parse(sta.body))
+      } catch {
+        stations = []
+      }
+    }
+  }
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : null)
+  return {
+    model: str(host.devmodel),
+    name: str(host.hostname),
+    mode: m.mode,
+    ptp: m.ptp,
+    firmware: str(host.fwversion),
+    stations,
+  }
 }

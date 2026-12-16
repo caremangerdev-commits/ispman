@@ -4,8 +4,11 @@ import { randomBytes } from 'node:crypto'
 
 import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { routerLoginFor, type PollTarget } from '@/lib/data/router-logins'
-import { checkRadio, cleanCfgValue, cleanCommunity, enableSnmp, RadioError, type RadioLook, type RadioOutcome } from '@/lib/network/airos'
-import { checkRadioWeb, enableSnmpWeb } from '@/lib/network/airos-web'
+import {
+  checkRadio, cleanCfgValue, cleanCommunity, enableSnmp, RadioError, surveyRadio,
+  type RadioLook, type RadioOutcome, type Survey,
+} from '@/lib/network/airos'
+import { checkRadioWeb, enableSnmpWeb, surveyRadioWeb } from '@/lib/network/airos-web'
 import { ensureRadioForwards, radioWebPort } from '@/lib/network/radio-forward'
 import { readRadio, readStations, snmpAnswers, type RadioReading, type Station } from '@/lib/network/radio-snmp'
 import { deviceCustomers } from '@/lib/data/customer-devices'
@@ -715,15 +718,22 @@ export async function apView(companyId: number, deviceId: number): Promise<ApVie
     forward_port: number | null; snmp: RadioReading | null; snmp_read_at: string | null; snmp_state: string | null
   } | null
   if (!d) return { ok: false, error: 'That device is not on your list.' }
-  if (d.snmp_state !== 'on' || !d.forward_port || !d.found_via) {
-    return { ok: false, error: 'SNMP is not on for this radio yet. Turn it on from Radios & SNMP.' }
+  let live: { model: string | null; stations: Station[] } | null = null
+  if (d.snmp_state === 'on' && d.forward_port && d.found_via) {
+    const main = await fullLogin(companyId)
+    const router = await routerLoginFor(companyId, d.found_via)
+    if (main && router) {
+      live = await readStations(router.tunnelIp, d.forward_port, main.community).catch(() => null)
+    }
   }
-  const main = await fullLogin(companyId)
-  const router = await routerLoginFor(companyId, d.found_via)
-  if (!main || !router) return { ok: false, error: 'ISPMan cannot reach this radio right now.' }
-
-  const live = await readStations(router.tunnelIp, d.forward_port, main.community).catch(() => null)
-  if (!live) return { ok: false, error: 'The radio did not answer. It may be offline, or its router is unreachable.' }
+  // No SNMP, or it did not answer: sign in and read the list from the radio.
+  if (!live) {
+    const step = await surveyOneRadio(companyId, d.id)
+    if (!step.ok) {
+      return { ok: false, error: step.message }
+    }
+    live = { model: step.survey.model, stations: step.survey.stations }
+  }
 
   let model = d.model
   if (!model && live.model) {
@@ -746,7 +756,7 @@ export async function apView(companyId: number, deviceId: number): Promise<ApVie
     return {
       ...st,
       deviceId: hit?.id ?? null,
-      model: hit?.model ?? null,
+      model: (st as Station & { model?: string | null }).model ?? hit?.model ?? null,
       kind: hit?.kind ?? null,
       customer: hit ? owners.get(hit.id) ?? null : null,
     }
@@ -847,4 +857,156 @@ async function saveModel(companyId: number, deviceId: number, model: string | nu
   const m = (model ?? '').trim().slice(0, 80)
   if (!m) return
   await tenantClient().from('network_devices').update({ model: m }).eq('company_id', companyId).eq('id', deviceId)
+}
+
+
+/* ----------------------------------------------------------------------------
+ * Surveying: signing in to see what a radio is and who is connected to it
+ * (migration 0081). Changes nothing on the radio.
+ * ------------------------------------------------------------------------- */
+
+export type SurveyStep =
+  | { ok: true; survey: Survey; changes: string[] }
+  | { ok: false; outcome: RadioOutcome; message: string }
+
+/** "Ubiquiti 10.10.4.10", "Ubiquiti E4:38:83:B9:93:BB": a name discovery made up, safe to replace. */
+const madeUpName = (name: string) => /^(ubiquiti|mimosa|unknown|device)\s+[0-9a-f:.]+$/i.test(name.trim())
+
+/**
+ * Signs in to one radio (SSH, or its web page when SSH is off) and records:
+ * its model and name, whether it is an access point or a station, and, for an
+ * access point, the radios connected to it with their models. Each connected
+ * radio already on the company's list gets its model from here.
+ *
+ * The device type is corrected from the radio's own mode only where nobody
+ * chose it on the device list.
+ */
+export async function surveyOneRadio(companyId: number, deviceId: number): Promise<SurveyStep> {
+  const db = tenantClient()
+  const { data: row } = await db
+    .from('network_devices')
+    .select('id, company_id, name, ip, found_via, site_id, snmp, radio_login_id, kind, model, kind_set_by_user')
+    .eq('company_id', companyId)
+    .eq('id', deviceId)
+    .maybeSingle()
+  const d = row as (DeviceRow & { kind: string; model: string | null; kind_set_by_user: boolean }) | null
+  if (!d) return { ok: false, outcome: 'failed', message: 'That device is not on your list.' }
+  const logins = await loginsFor(companyId, d.radio_login_id)
+  if (!logins.length) return { ok: false, outcome: 'failed', message: 'Save the radios’ login first.' }
+
+  let survey: Survey
+  try {
+    try {
+      survey = (await withLogins(d, logins, (l, router, port) =>
+        surveyRadio({ host: router.tunnelIp, port, user: l.user, password: l.password })
+      )).value
+    } catch (err) {
+      if (!sshOff(err)) throw err
+      survey = (await withLogins(d, logins, (l, router) =>
+        surveyRadioWeb({ host: router.tunnelIp, port: radioWebPort(d.id), user: l.user, password: l.password })
+      )).value
+    }
+  } catch (err) {
+    const f = describe(err)
+    await db.from('network_devices').update({ survey_note: f.message, survey_at: new Date().toISOString() }).eq('id', d.id)
+    return { ok: false, outcome: f.outcome, message: f.message }
+  }
+
+  const changes: string[] = []
+  const patch: Record<string, unknown> = {
+    radio_mode: survey.mode,
+    survey: { at: new Date().toISOString(), name: survey.name, firmware: survey.firmware, ptp: survey.ptp, stations: survey.stations },
+    survey_at: new Date().toISOString(),
+    survey_note: null,
+  }
+  if (survey.model && survey.model !== d.model) {
+    patch.model = survey.model.slice(0, 80)
+    changes.push('model ' + survey.model)
+  }
+  if (survey.name && madeUpName(d.name)) {
+    patch.name = survey.name.slice(0, 80)
+    changes.push('named ' + survey.name)
+  }
+  if (!d.kind_set_by_user && survey.mode) {
+    const want =
+      survey.mode === 'ap' ? (survey.ptp ? 'backhaul' : 'ap') : survey.ptp ? 'backhaul' : 'cpe'
+    // A link stays a link whichever end this is; otherwise the radio decides.
+    if (d.kind !== want && !(d.kind === 'backhaul' && survey.ptp) && ['ap', 'cpe', 'backhaul', 'other'].includes(d.kind)) {
+      patch.kind = want
+      changes.push(d.kind + ' → ' + want)
+    }
+  }
+  await db.from('network_devices').update(patch).eq('id', d.id)
+
+  // The connected radios on the company's list take the model their access
+  // point heard from them.
+  if (survey.stations.some((st) => st.model)) {
+    const { data: devs } = await db
+      .from('network_devices')
+      .select('id, ip, mac, model')
+      .eq('company_id', companyId)
+      .limit(5000)
+    const all = (devs ?? []) as { id: number; ip: string | null; mac: string | null; model: string | null }[]
+    let named = 0
+    for (const st of survey.stations) {
+      if (!st.model) continue
+      const hit =
+        (st.ip ? all.find((x) => x.ip === st.ip && x.id !== d.id) : undefined) ??
+        all.find((x) => x.id !== d.id && x.mac && macNear(x.mac, st.mac))
+      if (hit && hit.model !== st.model) {
+        await db.from('network_devices').update({ model: st.model }).eq('id', hit.id)
+        named += 1
+      }
+    }
+    if (named) changes.push(named + ' connected radio' + (named === 1 ? '' : 's') + ' given a model')
+  }
+  return { ok: true, survey, changes }
+}
+
+/**
+ * Signs in to every Ubiquiti access point and link of every company with a
+ * radio login, once a day each, a few at a time. Called from the radios
+ * ticker. Customer radios are not signed in to one by one: their access
+ * point names their model.
+ */
+export async function surveyRadios(budgetMs: number): Promise<{ surveyed: number; failed: number }> {
+  const stopAt = Date.now() + budgetMs
+  const { data: logins } = await tenantClient().from('radio_logins').select('company_id')
+  const companies = [...new Set(((logins ?? []) as { company_id: number }[]).map((r) => r.company_id))]
+  if (!companies.length) return { surveyed: 0, failed: 0 }
+  const dayAgo = new Date(Date.now() - 24 * 3600_000).toISOString()
+  const { data, error } = await tenantClient()
+    .from('network_devices')
+    .select('id, company_id, brand, survey_at')
+    .in('company_id', companies)
+    .in('kind', ['ap', 'backhaul'])
+    .not('ip', 'is', null)
+    .not('found_via', 'is', null)
+    .or('survey_at.is.null,survey_at.lt.' + dayAgo)
+    .order('survey_at', { ascending: true, nullsFirst: true })
+    .limit(200)
+  if (error || !data?.length) return { surveyed: 0, failed: 0 }
+  const queue = (data as { id: number; company_id: number; brand: string | null }[]).filter(
+    (r) => !r.brand || /ubiquiti/i.test(r.brand)
+  )
+  let surveyed = 0
+  let failed = 0
+  const worker = async () => {
+    for (;;) {
+      const r = queue.shift()
+      if (!r || Date.now() + 45_000 > stopAt) return
+      const step = await surveyOneRadio(r.company_id, r.id).catch((err) => ({
+        ok: false as const, outcome: 'failed' as const, message: err instanceof Error ? err.message : String(err),
+      }))
+      if (step.ok) {
+        surveyed += 1
+        console.log('[radios] surveyed', r.id, step.survey.mode ?? '?', step.survey.model ?? '?', step.survey.stations.length + ' connected', step.changes.join('; '))
+      } else {
+        failed += 1
+        console.log('[radios] could not survey', r.id + ':', step.message)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, worker))
+  return { surveyed, failed }
 }

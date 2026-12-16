@@ -125,7 +125,9 @@ export async function addDevices(
 export async function updateDeviceKind(companyId: number, id: number, kind: DeviceKind): Promise<boolean> {
   const { data, error } = await tenantClient()
     .from('network_devices')
-    .update({ kind })
+    // Chosen by a person: a radio's own report no longer changes it
+    // (lib/network/radio-jobs.ts#surveyOneRadio).
+    .update({ kind, kind_set_by_user: true })
     .eq('company_id', companyId)
     .eq('id', id)
     .select('id')
