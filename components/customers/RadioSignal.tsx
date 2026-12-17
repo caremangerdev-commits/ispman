@@ -108,6 +108,11 @@ export function RadioSignal({ customerId, currentIp }: { customerId: number; cur
           ) : null}
           <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 rounded-lg bg-gray-950/60 px-3 py-2.5 sm:grid-cols-3">
             <Fact label="Access point">{res.ap.name}</Fact>
+            {res.savedAt ? (
+              <Fact label="Read">
+                {new Date(res.savedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              </Fact>
+            ) : null}
             {res.station.noise != null ? <Fact label="Noise">{res.station.noise} dBm</Fact> : null}
             {res.station.signal != null && res.station.noise != null ? (
               <Fact label="Signal above noise">{res.station.signal - res.station.noise} dB</Fact>

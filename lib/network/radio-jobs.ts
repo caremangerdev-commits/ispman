@@ -823,6 +823,8 @@ export type CustomerSignal =
       ok: true
       ap: { id: number; name: string }
       station: Station
+      /** Set when this is the reading saved at the access point's last sign-in, not a live one. */
+      savedAt?: string | null
     }
   | { ok: false; reason: 'no_radio' | 'no_snmp' | 'not_found' | 'error'; error?: string; checked?: number }
 
@@ -870,6 +872,25 @@ export async function customerSignal(companyId: number, customerId: number, curr
     return { ok: false, reason: 'not_found', checked: (saved ?? []).length }
   }
 
+  // The lists saved when ISPMan last signed in to each access point: for
+  // access points without SNMP, or when the live read finds nothing.
+  const fromSaved = async (): Promise<CustomerSignal | null> => {
+    const { data: saved } = await db
+      .from('network_devices')
+      .select('id, name, survey')
+      .eq('company_id', companyId)
+      .in('kind', ['ap', 'backhaul'])
+      .not('survey', 'is', null)
+    for (const ap of (saved ?? []) as { id: number; name: string; survey: { at?: string; stations?: Station[] } }[]) {
+      const sts = ap.survey.stations ?? []
+      const st =
+        sts.find((x) => macs.some((m) => macNear(m, x.mac))) ??
+        sts.find((x) => x.ip != null && ips.includes(x.ip) && sts.filter((o) => o.ip === x.ip).length === 1)
+      if (st) return { ok: true, ap: { id: ap.id, name: ap.name }, station: st, savedAt: ap.survey.at ?? null }
+    }
+    return null
+  }
+
   const { data: aps } = await db
     .from('network_devices')
     .select('id, name, found_via, forward_port')
@@ -879,10 +900,10 @@ export async function customerSignal(companyId: number, customerId: number, curr
     .not('forward_port', 'is', null)
     .not('found_via', 'is', null)
   const list = (aps ?? []) as { id: number; name: string; found_via: number; forward_port: number }[]
-  if (!list.length) return { ok: false, reason: 'no_snmp' }
+  if (!list.length) return (await fromSaved()) ?? { ok: false, reason: 'no_snmp' }
 
   const main = await fullLogin(companyId)
-  if (!main) return { ok: false, reason: 'no_snmp' }
+  if (!main) return (await fromSaved()) ?? { ok: false, reason: 'no_snmp' }
 
   const routers = new Map<number, Awaited<ReturnType<typeof routerLoginFor>>>()
   for (const id of new Set(list.map((a) => a.found_via))) routers.set(id, await routerLoginFor(companyId, id))
@@ -906,7 +927,7 @@ export async function customerSignal(companyId: number, customerId: number, curr
     })
   )
   const hit = reads.find((r) => r !== null)
-  if (!hit) return { ok: false, reason: 'not_found', checked: list.length }
+  if (!hit) return (await fromSaved()) ?? { ok: false, reason: 'not_found', checked: list.length }
   return { ok: true, ap: { id: hit.ap.id, name: hit.ap.name }, station: hit.st }
 }
 
