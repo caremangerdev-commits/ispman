@@ -130,7 +130,13 @@ export function RadioSignal({ customerId, currentIp }: { customerId: number; cur
               <Fact label="Connected for">{duration(res.station.connectedSeconds)}</Fact>
             ) : null}
           </dl>
-          {at ? <p className="mt-1 text-[10px] text-gray-500">Read just now from the access point.</p> : null}
+          {at ? (
+            <p className="mt-1 text-[10px] text-gray-500">
+              {res.savedAt
+                ? 'Saved when ISPMan last signed in to the access point; it has no SNMP for a live reading.'
+                : 'Read just now from the access point.'}
+            </p>
+          ) : null}
         </>
       )}
     </div>
