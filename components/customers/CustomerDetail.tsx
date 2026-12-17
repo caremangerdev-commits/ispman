@@ -50,6 +50,7 @@ import {
 } from '@/lib/status'
 import { monthLabel } from '@/lib/prepaid-calendar'
 import type { ExpiryRule } from '@/lib/billing'
+import type { CustomerAccessPoint } from '@/lib/network/site-radios'
 
 export type DetailCustomer = {
   id: number
@@ -406,7 +407,10 @@ export function CustomerDetail({
   provisionPlan,
   devices = null,
   olts = [],
+  accessPoint = null,
 }: {
+  /** The access point the customer's radio is connected to, when ISPMan found it. */
+  accessPoint?: CustomerAccessPoint | null
   /** Equipment at the premises. Null before migration 0057, and the row hides. */
   devices?: CustomerDevice[] | null
   olts?: { id: number; name: string }[]
@@ -1030,7 +1034,28 @@ export function CustomerDetail({
               />
               <Field
                 label="Access point"
-                value={c.accessPoint ?? '—'}
+                value={
+                  accessPoint ? (
+                    <span className="inline-flex flex-col">
+                      <Link
+                        href={'/dashboard/network/sites' + (accessPoint.siteId != null ? '?site=' + accessPoint.siteId : '')}
+                        className="font-semibold text-blue-400 hover:text-blue-300"
+                        title="Connected to this access point when it was last read"
+                      >
+                        {accessPoint.name}
+                      </Link>
+                      <span className="font-mono text-[12px] font-normal text-gray-500">
+                        {[accessPoint.ip, accessPoint.site].filter(Boolean).join(' · ') || '—'}
+                        {accessPoint.status === 'down' ? <span className="ml-1 font-sans font-semibold text-red-400">offline</span> : null}
+                      </span>
+                      {c.accessPoint && c.accessPoint.trim() && c.accessPoint.trim() !== accessPoint.name ? (
+                        <span className="text-[11px] font-normal text-gray-500">On file: {c.accessPoint}</span>
+                      ) : null}
+                    </span>
+                  ) : (
+                    c.accessPoint ?? '—'
+                  )
+                }
                 editing={ed('connection')}
                 control={<Box name="access_point" defaultValue={c.accessPoint} />}
               />

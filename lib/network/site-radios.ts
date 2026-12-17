@@ -103,3 +103,60 @@ export async function siteRadios(companyId: number): Promise<SiteRadios> {
   }
   return out
 }
+
+/* ----------------------------------------------------------------------------
+ * The access point a customer's radio is connected to
+ * ------------------------------------------------------------------------- */
+
+export type CustomerAccessPoint = {
+  id: number
+  name: string
+  ip: string | null
+  model: string | null
+  site: string | null
+  siteId: number | null
+  status: string | null
+  signal: number | null
+  /** When that access point's list of connected radios was read. */
+  readAt: string | null
+}
+
+/**
+ * Found in the lists of connected radios ISPMan saved for each access point,
+ * so it shows at once, without reaching any radio. Matched on the customer's
+ * radio (its MAC first, then an IP no other radio on that access point has),
+ * or on the MAC on the customer's account.
+ */
+export async function customerAccessPoint(companyId: number, customerId: number, accountMac: string | null): Promise<CustomerAccessPoint | null> {
+  const db = tenantClient()
+  const [{ data: own }, { data: aps }] = await Promise.all([
+    db.from('network_devices').select('id, ip, mac').eq('company_id', companyId).eq('customer_id', customerId),
+    db
+      .from('network_devices')
+      .select('id, kind, name, ip, model, site_id, status, survey')
+      .eq('company_id', companyId)
+      .in('kind', ['ap', 'backhaul'])
+      .not('survey', 'is', null),
+  ])
+  const mine = ((own ?? []) as { id: number; ip: string | null; mac: string | null }[]).slice()
+  if (accountMac) mine.push({ id: -1, ip: null, mac: accountMac })
+  if (!mine.length) return null
+
+  type Ap = { id: number; kind: string; name: string; ip: string | null; model: string | null; site_id: number | null; status: string | null; survey: { at?: string; stations?: { mac: string; ip: string | null; signal: number | null }[] } }
+  const list = ((aps ?? []) as Ap[]).sort((a, b) => Number(b.kind === 'ap') - Number(a.kind === 'ap'))
+  for (const ap of list) {
+    const stations = ap.survey?.stations ?? []
+    const st = stations.find((x) => matchStation(x, mine, stations) != null)
+    if (!st) continue
+    let site: string | null = null
+    if (ap.site_id != null) {
+      const { data } = await db.from('network_sites').select('name').eq('id', ap.site_id).maybeSingle()
+      site = (data as { name: string } | null)?.name ?? null
+    }
+    return {
+      id: ap.id, name: ap.name, ip: ap.ip, model: ap.model, site, siteId: ap.site_id, status: ap.status,
+      signal: st.signal ?? null, readAt: ap.survey?.at ?? null,
+    }
+  }
+  return null
+}

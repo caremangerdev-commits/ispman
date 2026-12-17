@@ -9,6 +9,7 @@ import { notFound } from 'next/navigation'
 import { Plus } from 'lucide-react'
 
 import { CustomerDetail } from '@/components/customers/CustomerDetail'
+import { customerAccessPoint } from '@/lib/network/site-radios'
 import { ChangeHistory } from '@/components/customers/ChangeHistory'
 import { PaymentHistory } from '@/components/customers/PaymentHistory'
 import { NetworkHistory } from '@/components/customers/NetworkHistory'
@@ -69,7 +70,7 @@ export default async function CustomerDetailPage({
   const [
     payments, tickets, radius, networkHistory, plans, addons, miscCats, selectedAddonIds,
     balanceAdjustment, changeHistory, settings, caps, lastCharge, charges, paymentCategories,
-    calendar, symbol, usage, devices, olts,
+    calendar, symbol, usage, devices, olts, accessPoint,
   ] = await Promise.all([
       money ? getCustomerPayments(company.id, customerId) : none([]),
       getCustomerTickets(company.id, customerId),
@@ -115,6 +116,9 @@ export default async function CustomerDetailPage({
       // What is installed at the premises (0057). Null hides the row.
       customerDevices(company.id, customerId),
       listOlts(company.id),
+      // The access point the customer's radio is on, from the lists of
+      // connected radios saved for each access point.
+      customerAccessPoint(company.id, customerId, customer.mac_address ?? null).catch(() => null),
     ])
 
   const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
@@ -220,6 +224,7 @@ export default async function CustomerDetailPage({
         selectedAddonIds={selectedAddonIds}
         provisionPlan={provision}
         devices={devices}
+        accessPoint={accessPoint}
         olts={(olts ?? []).map((o) => ({ id: o.id, name: o.name }))}
       />
 
