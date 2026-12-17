@@ -1071,6 +1071,7 @@ export function CustomerDetail({
                   customerId={c.id}
                   customerName={name}
                   customerMac={c.mac_address}
+                  customerIp={radius.ip ?? null}
                   devices={devices}
                   olts={olts}
                   canEdit={mayEdit}
@@ -1190,7 +1191,7 @@ export function CustomerDetail({
           </div>
         ) : null}
         <div className={'min-w-0 ' + (maySeeTech ? 'lg:col-span-3' : 'lg:col-span-5')}>
-          <CustomerEquipment devices={devices ?? null} customerId={c.id} oltNames={Object.fromEntries(olts.map((o) => [o.id, o.name]))} />
+          <CustomerEquipment devices={devices ?? null} customerId={c.id} currentIp={radius.ip ?? null} oltNames={Object.fromEntries(olts.map((o) => [o.id, o.name]))} />
         </div>
       </div>
 

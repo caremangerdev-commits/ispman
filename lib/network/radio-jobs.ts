@@ -826,7 +826,12 @@ export type CustomerSignal =
     }
   | { ok: false; reason: 'no_radio' | 'no_snmp' | 'not_found' | 'error'; error?: string; checked?: number }
 
-export async function customerSignal(companyId: number, customerId: number): Promise<CustomerSignal> {
+/**
+ * `currentIp` is the address on the customer's page (their RADIUS session):
+ * an access point lists it against the radio that customer is behind, so the
+ * radio is found even when none is linked to the customer.
+ */
+export async function customerSignal(companyId: number, customerId: number, currentIp?: string | null): Promise<CustomerSignal> {
   const db = tenantClient()
   const { data: mine } = await db
     .from('network_devices')
@@ -845,8 +850,8 @@ export async function customerSignal(companyId: number, customerId: number): Pro
     ...radios.map((r) => r.mac),
     (cust as { mac_address: string | null } | null)?.mac_address ?? null,
   ].filter((m): m is string => !!m).map((m) => m.toUpperCase())
-  const ips = radios.map((r) => r.ip).filter((x): x is string => !!x)
-  if (!radios.length) return { ok: false, reason: 'no_radio' }
+  const ips = [...radios.map((r) => r.ip), currentIp ?? null].filter((x): x is string => !!x)
+  if (!macs.length && !ips.length) return { ok: false, reason: 'no_radio' }
 
   // The demo company: read the station lists saved on its access points.
   if (await isDemoCompany(companyId)) {

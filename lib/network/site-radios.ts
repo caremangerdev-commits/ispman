@@ -127,7 +127,12 @@ export type CustomerAccessPoint = {
  * radio (its MAC first, then an IP no other radio on that access point has),
  * or on the MAC on the customer's account.
  */
-export async function customerAccessPoint(companyId: number, customerId: number, accountMac: string | null): Promise<CustomerAccessPoint | null> {
+export async function customerAccessPoint(
+  companyId: number,
+  customerId: number,
+  accountMac: string | null,
+  currentIp: string | null = null
+): Promise<CustomerAccessPoint | null> {
   const db = tenantClient()
   const [{ data: own }, { data: aps }] = await Promise.all([
     db.from('network_devices').select('id, ip, mac').eq('company_id', companyId).eq('customer_id', customerId),
@@ -140,6 +145,9 @@ export async function customerAccessPoint(companyId: number, customerId: number,
   ])
   const mine = ((own ?? []) as { id: number; ip: string | null; mac: string | null }[]).slice()
   if (accountMac) mine.push({ id: -1, ip: null, mac: accountMac })
+  // The address on the customer's page: an access point lists it against the
+  // radio the customer is behind.
+  if (currentIp) mine.push({ id: -2, ip: currentIp, mac: null })
   if (!mine.length) return null
 
   type Ap = { id: number; kind: string; name: string; ip: string | null; model: string | null; site_id: number | null; status: string | null; survey: { at?: string; stations?: { mac: string; ip: string | null; signal: number | null }[] } }

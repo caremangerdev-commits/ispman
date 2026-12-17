@@ -34,14 +34,14 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
-export function RadioSignal({ customerId }: { customerId: number }) {
+export function RadioSignal({ customerId, currentIp }: { customerId: number; currentIp?: string | null }) {
   const [res, setRes] = useState<CustomerSignal | null>(null)
   const [at, setAt] = useState<number | null>(null)
   const [pending, start] = useTransition()
 
   const read = () =>
     start(async () => {
-      const r = await loadCustomerSignal(customerId)
+      const r = await loadCustomerSignal(customerId, currentIp ?? null)
       setRes(r)
       setAt(Date.now())
     })

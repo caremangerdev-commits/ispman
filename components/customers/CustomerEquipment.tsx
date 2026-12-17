@@ -105,7 +105,15 @@ function Fact({ label, children, mono }: { label: string; children: React.ReactN
   )
 }
 
-function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?: boolean; oltName?: string; customerId?: number }) {
+function Item({
+  d, compact, oltName, customerId, currentIp,
+}: {
+  d: CustomerDevice
+  compact?: boolean
+  oltName?: string
+  customerId?: number
+  currentIp?: string | null
+}) {
   const [fresh, setFresh] = useState<Reading | null>(null)
   const saved: Reading | null = d.live ? { online: d.live.online, rx: d.live.rx, at: Date.parse(d.live.readAt) } : null
   const r = fresh ?? saved
@@ -181,7 +189,7 @@ function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?
             </div>
           ) : null}
 
-          {d.kind === 'cpe' && customerId ? <RadioSignal customerId={customerId} /> : null}
+          {d.kind === 'cpe' && customerId ? <RadioSignal customerId={customerId} currentIp={currentIp} /> : null}
 
           {d.kind === 'onu' && d.oltId ? (
             <dl className="mt-4 grid grid-cols-3 gap-x-4 gap-y-2 rounded-lg bg-gray-950/60 px-3 py-2.5">
@@ -221,9 +229,11 @@ function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?
 }
 
 export function CustomerEquipment({
-  devices, compact, oltNames, customerId,
+  devices, compact, oltNames, customerId, currentIp,
 }: {
   devices: CustomerDevice[] | null
+  /** The address on the customer's page, which finds their radio at its access point. */
+  currentIp?: string | null
   /** The customer, for reading their radio's signal on the full card. */
   customerId?: number
   compact?: boolean
@@ -237,13 +247,22 @@ export function CustomerEquipment({
         {compact && list.length ? <TabLink tab="network">Network details</TabLink> : null}
       </header>
       {list.length === 0 ? (
-        <p className="px-4 py-4 text-sm text-gray-500">
-          No equipment linked to this customer yet. Link their ONU or radio under Connection.
-        </p>
+        <div className="px-4 py-4">
+          <p className="text-sm text-gray-500">
+            No equipment linked to this customer yet. Link their ONU or radio under Connection.
+          </p>
+          {/* No radio linked, but their address finds it at its access point. */}
+          {!compact && customerId && currentIp ? (
+            <div className="mt-3">
+              <p className="mb-1 text-[11px] text-gray-500">Their radio, found by the address {currentIp}</p>
+              <RadioSignal customerId={customerId} currentIp={currentIp} />
+            </div>
+          ) : null}
+        </div>
       ) : (
         <ul className="divide-y divide-gray-800">
           {list.map((d) => (
-            <Item key={d.id} d={d} compact={compact} customerId={customerId} oltName={d.oltId ? oltNames?.[d.oltId] : undefined} />
+            <Item key={d.id} d={d} compact={compact} customerId={customerId} currentIp={currentIp} oltName={d.oltId ? oltNames?.[d.oltId] : undefined} />
           ))}
         </ul>
       )}

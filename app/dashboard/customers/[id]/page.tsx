@@ -70,7 +70,7 @@ export default async function CustomerDetailPage({
   const [
     payments, tickets, radius, networkHistory, plans, addons, miscCats, selectedAddonIds,
     balanceAdjustment, changeHistory, settings, caps, lastCharge, charges, paymentCategories,
-    calendar, symbol, usage, devices, olts, accessPoint,
+    calendar, symbol, usage, devices, olts,
   ] = await Promise.all([
       money ? getCustomerPayments(company.id, customerId) : none([]),
       getCustomerTickets(company.id, customerId),
@@ -116,10 +116,14 @@ export default async function CustomerDetailPage({
       // What is installed at the premises (0057). Null hides the row.
       customerDevices(company.id, customerId),
       listOlts(company.id),
-      // The access point the customer's radio is on, from the lists of
-      // connected radios saved for each access point.
-      customerAccessPoint(company.id, customerId, customer.mac_address ?? null).catch(() => null),
     ])
+
+  // The access point the customer's radio is on, from the lists of connected
+  // radios saved for each access point: by their radio, the MAC on the
+  // account, or the address their session has now.
+  const accessPoint = await customerAccessPoint(
+    company.id, customerId, customer.mac_address ?? null, radius.ip ?? null
+  ).catch(() => null)
 
   const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
 

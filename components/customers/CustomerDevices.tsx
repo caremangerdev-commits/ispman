@@ -41,11 +41,12 @@ const KINDS: { kind: DeviceKind; label: string }[] = [
 const label = 'mb-1 block text-xs font-medium text-gray-400'
 
 function LinkDeviceModal({
-  customerId, customerName, customerMac, olts, onClose,
+  customerId, customerName, customerMac, customerIp, olts, onClose,
 }: {
   customerId: number
   customerName: string
   customerMac: string | null
+  customerIp: string | null
   olts: { id: number; name: string }[]
   onClose: () => void
 }) {
@@ -55,8 +56,11 @@ function LinkDeviceModal({
   const [oltId, setOltId] = useState(olts.length === 1 ? String(olts[0].id) : '')
   const [brand, setBrand] = useState('')
   const [model, setModel] = useState('')
-  const [mac, setMac] = useState('')
-  const [ip, setIp] = useState('')
+  // Started from what the customer's page already shows; change either if the
+  // device has its own.
+  const startsOnu = olts.length > 0
+  const [mac, setMac] = useState(startsOnu ? '' : customerMac ?? '')
+  const [ip, setIp] = useState(startsOnu ? '' : customerIp ?? '')
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -94,7 +98,15 @@ function LinkDeviceModal({
           <select
             id="ld-kind"
             value={kind}
-            onChange={(e) => setKind(e.target.value as DeviceKind)}
+            onChange={(e) => {
+              const next = e.target.value as DeviceKind
+              setKind(next)
+              // A radio or router: the customer's MAC and address are a good start.
+              if (next !== 'onu') {
+                if (!mac && customerMac) setMac(customerMac)
+                if (!ip && customerIp) setIp(customerIp)
+              }
+            }}
             className={settingsInput}
           >
             {KINDS.map((k) => (
@@ -229,11 +241,13 @@ function LinkDeviceModal({
 }
 
 export function CustomerDevices({
-  customerId, customerName, customerMac, devices, olts, canEdit,
+  customerId, customerName, customerMac, customerIp = null, devices, olts, canEdit,
 }: {
   customerId: number
   customerName: string
   customerMac: string | null
+  /** The address on the customer's page now. */
+  customerIp?: string | null
   devices: CustomerDevice[]
   olts: { id: number; name: string }[]
   canEdit: boolean
@@ -319,6 +333,7 @@ export function CustomerDevices({
               customerId={customerId}
               customerName={customerName}
               customerMac={customerMac}
+              customerIp={customerIp}
               olts={olts}
               onClose={() => setOpen(false)}
             />,
