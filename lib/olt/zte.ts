@@ -1495,6 +1495,42 @@ export const zte: OltDriver = {
     }
   },
 
+  /*
+   * ZTE's own command, as a C320 (V2.1) lists it:
+   *   pon-onu-mng gpon-onu_1/1/1:3
+   *     ssid auth wpa wifi_0/1 wpa2-psk encrypt aes key <8-63 characters>
+   * The ONU's type must list a Wi-Fi port (onu-type-if <type> wifi_0/1), or
+   * the OLT answers "UNI does not exist". Non-ZTE ONUs may take the command
+   * and ignore it; the OLT cannot tell.
+   */
+  async setWifiPassword(target, creds, id, password): Promise<string | null> {
+    if (!ONU_ID.test(id)) return 'That is not an ONU on this OLT.'
+    if (!/^[A-Za-z0-9!@#$%^&*()_+=.,:;~\-]{8,63}$/.test(password)) {
+      return 'The OLT takes 8 to 63 letters, numbers or symbols, with no spaces, question marks or quotes.'
+    }
+    const session = new TelnetSession(target)
+    await session.open()
+    try {
+      await login(session, creds)
+      await run(session, 'terminal length 0')
+      await run(session, 'configure terminal')
+      await run(session, 'pon-onu-mng ' + id)
+      const out = await run(session, 'ssid auth wpa wifi_0/1 wpa2-psk encrypt aes key ' + password)
+      await run(session, 'end')
+      if (/UNI does not exist/i.test(out)) {
+        return 'the OLT does not know this ONU has Wi-Fi (its ONU type lists no Wi-Fi port)'
+      }
+      if (refused(out)) {
+        return out.split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? 'the OLT refused it'
+      }
+      session.send('write')
+      await session.until(/\[OK\]|%Error|%Code/i, 'saving the configuration')
+      return null
+    } finally {
+      session.close()
+    }
+  },
+
   async connectAcs(target, creds, id, acs): Promise<string | null> {
     if (!ONU_ID.test(id)) return 'That is not an ONU on this OLT.'
     const session = new TelnetSession(target)

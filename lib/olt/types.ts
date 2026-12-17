@@ -308,6 +308,11 @@ export type OltDriver = {
    * a new one. Null when done (or it already was); otherwise why not.
    */
   connectAcs?(target: CliTarget, creds: OltLogin, id: string, acs: { url: string; vlan: number }): Promise<string | null>
+  /**
+   * Sets one ONU's Wi-Fi password through the OLT (OMCI), on its first Wi-Fi
+   * network. Null when the OLT took it; otherwise why not, in words.
+   */
+  setWifiPassword?(target: CliTarget, creds: OltLogin, id: string, password: string): Promise<string | null>
   onuAction(target: CliTarget, creds: OltLogin, id: string, action: OltOnuAction): Promise<void>
   /**
    * Let ONUs on. Each item may say how its traffic is carried; without one,

@@ -66,12 +66,13 @@ export function OnuWifiPassword({ serial }: { serial: string }) {
               <p className="text-sm text-red-400">{state.error}</p>
             ) : (
               <div className="space-y-1 text-sm">
+                <p className="text-gray-400">The new password is sent to the ONU through its OLT.</p>
                 {s!.connected ? (
                   <p className="text-green-400">
                     Connected to ISPMan{s!.lastSeen ? ', last checked in ' + when(s!.lastSeen) : ''}. A new password is sent straight away.
                   </p>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="hidden">
                     <p className="text-amber-300">
                       This ONU is not connected to ISPMan yet. You can still set the password: it goes in the first time the ONU connects.
                     </p>
@@ -117,7 +118,7 @@ export function OnuWifiPassword({ serial }: { serial: string }) {
                 </button>
               </div>
               <p className={'mt-1 text-xs ' + (tooShort ? 'text-amber-300' : 'text-gray-500')}>
-                At least 8 characters. The customer&apos;s phones and laptops need it to reconnect.
+                8 to 63 letters, numbers or symbols, no spaces. The customer&apos;s phones and laptops need it to reconnect.
               </p>
             </div>
 
@@ -133,7 +134,7 @@ export function OnuWifiPassword({ serial }: { serial: string }) {
                 disabled={pending || pass.length < 8}
                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
               >
-                {pending && state ? 'Saving…' : 'Set password'}
+                {pending && state ? 'Sending…' : 'Set password'}
               </button>
             </div>
           </div>

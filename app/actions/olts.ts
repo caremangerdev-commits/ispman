@@ -1463,6 +1463,44 @@ export async function setOnuWifiPassword(serial: string, password: string): Prom
     details: 'Wi-Fi password changed for ONU ' + sn + ' | by=' + session.profile.email,
   })
 
+  // FIRST, THROUGH THE OLT. A ZTE OLT can set it over the fibre itself
+  // (OMCI), with nothing else to set up.
+  const { data: dev } = await db
+    .from('network_devices')
+    .select('olt_id, onu_ref')
+    .eq('company_id', session.company.id)
+    .eq('kind', 'onu')
+    .in('serial', forms)
+    .not('olt_id', 'is', null)
+    .not('onu_ref', 'is', null)
+    .limit(1)
+    .maybeSingle()
+  const at = dev as { olt_id: number; onu_ref: string } | null
+  let oltSaid: string | null = null
+  if (at) {
+    const r = await reach(session.company.id, at.olt_id)
+    if (!('error' in r) && oltFeatures(r.olt.brand).writes && r.driver.setWifiPassword) {
+      try {
+        oltSaid = await r.driver.setWifiPassword(r.target, r.login, at.onu_ref, pass)
+      } catch (err) {
+        oltSaid = err instanceof Error ? err.message : String(err)
+      }
+      if (oltSaid === null) {
+        await logEvent({
+          type: 'onu_wifi_password_olt',
+          tag: '[olt]',
+          details: 'Wi-Fi password sent to ONU ' + sn + ' (' + at.onu_ref + ') through its OLT | by=' + session.profile.email,
+        })
+        return {
+          ok: true,
+          connected: true,
+          message: 'Sent through the OLT. The ONU’s Wi-Fi restarts with the new password; the customer’s phones and laptops need it to reconnect.',
+        }
+      }
+    }
+  }
+
+  // OTHERWISE, THROUGH ISPMAN'S ACS, if the ONU is connected to it.
   let device = null
   try {
     device = await findAcsDevice(sn)
@@ -1473,7 +1511,9 @@ export async function setOnuWifiPassword(serial: string, password: string): Prom
     return {
       ok: true,
       connected: false,
-      message: 'Saved. This ONU is not connected to ISPMan yet, so the password goes in the first time it connects.',
+      message:
+        (oltSaid ? 'The OLT could not set it: ' + oltSaid + '. ' : '') +
+        'Saved: it goes in if this ONU later connects to ISPMan’s remote management.',
     }
   }
   try {
