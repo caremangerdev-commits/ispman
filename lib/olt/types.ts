@@ -303,6 +303,11 @@ export type OltDriver = {
    * ONUs not reached before `stopAt` are left out of the answer.
    */
   onuModels?(target: CliTarget, creds: OltLogin, ids: string[], stopAt: number): Promise<Record<string, string | null>>
+  /**
+   * Points one ONU already in service at ISPMan's ACS, as authorising does for
+   * a new one. Null when done (or it already was); otherwise why not.
+   */
+  connectAcs?(target: CliTarget, creds: OltLogin, id: string, acs: { url: string; vlan: number }): Promise<string | null>
   onuAction(target: CliTarget, creds: OltLogin, id: string, action: OltOnuAction): Promise<void>
   /**
    * Let ONUs on. Each item may say how its traffic is carried; without one,

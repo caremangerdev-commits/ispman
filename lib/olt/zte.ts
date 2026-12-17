@@ -1495,6 +1495,24 @@ export const zte: OltDriver = {
     }
   },
 
+  async connectAcs(target, creds, id, acs): Promise<string | null> {
+    if (!ONU_ID.test(id)) return 'That is not an ONU on this OLT.'
+    const session = new TelnetSession(target)
+    await session.open()
+    try {
+      await login(session, creds)
+      await run(session, 'terminal length 0')
+      await prepare(session)
+      const problem = await pointAtAcs(session, id, acs)
+      if (problem) return problem
+      session.send('write')
+      await session.until(/\[OK\]|%Error|%Code/i, 'saving the configuration')
+      return null
+    } finally {
+      session.close()
+    }
+  },
+
   async authorise(target, creds, items, vlan, opts): Promise<OltAuthoriseResult[]> {
     const session = new TelnetSession(target)
     await session.open()

@@ -6,6 +6,7 @@ import { Server } from 'lucide-react'
 
 import { TabLink } from '@/components/customers/CustomerTabs'
 import { OnuRefresh } from '@/components/customers/OnuRefresh'
+import { OnuWifiPassword } from '@/components/customers/OnuWifiPassword'
 import { RadioSignal } from '@/components/customers/RadioSignal'
 import { SetModel } from '@/components/customers/SetModel'
 import { DeviceAvatar } from '@/components/equipment/DeviceAvatar'
@@ -167,6 +168,7 @@ function Item({ d, compact, oltName, customerId }: { d: CustomerDevice; compact?
                     onReading={(x) => setFresh({ online: x.online, rx: x.rx, at: x.at, distance: x.distance, onlineFor: x.onlineFor })}
                   />
                 ) : null}
+                {d.serial ? <OnuWifiPassword serial={d.serial} /> : null}
               </>
             ) : null}
             </div>

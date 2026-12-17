@@ -65,17 +65,30 @@ export async function GET(req: NextRequest) {
   // Seen, whatever happens next: the ONU page shows that it reached the ACS.
   const { data: had } = await db
     .from('onu_acs')
-    .select('version, wifi_password')
+    .select('version, wifi_password, wifi_password_custom')
     .eq('company_id', companyId)
     .eq('serial', onu.serial)
     .maybeSingle()
-  const prev = had as { version: string | null; wifi_password: string | null } | null
+  const prev = had as { version: string | null; wifi_password: string | null; wifi_password_custom: string | null } | null
+  // A password typed for this one ONU on the customer's page (migration
+  // 0086). It wins over the company's rule, and is sent even with the rule
+  // switched off or the ONU not linked to a customer.
+  const custom = prev?.wifi_password_custom ?? null
+  const onlyCustom = async (why: string) => {
+    if (!custom) {
+      await db.from('onu_acs').upsert(seen, { onConflict: 'company_id,serial' })
+      return nothing(why)
+    }
+    const version = createHash('sha256').update(JSON.stringify({ ssid: null, pass: custom, pppoe: null })).digest('hex').slice(0, 12)
+    await db.from('onu_acs').upsert(
+      { ...seen, version, ...(prev?.version !== version ? { sent_at: new Date().toISOString() } : {}) },
+      { onConflict: 'company_id,serial' }
+    )
+    return NextResponse.json({ ok: true, set: true, version, ssid: null, pass: custom, pppoeUser: null, pppoePass: null })
+  }
   const seen = { company_id: companyId, serial: onu.serial, device_id: deviceId, model, last_seen: new Date().toISOString() }
 
-  if (!cfg.enabled) {
-    await db.from('onu_acs').upsert(seen, { onConflict: 'company_id,serial' })
-    return nothing('switched off for this company')
-  }
+  if (!cfg.enabled) return onlyCustom('switched off for this company')
 
   const { data: link } = await db
     .from('network_devices')
@@ -86,10 +99,7 @@ export async function GET(req: NextRequest) {
     .not('customer_id', 'is', null)
     .maybeSingle()
   const customerId = (link as { customer_id: number } | null)?.customer_id
-  if (!customerId) {
-    await db.from('onu_acs').upsert(seen, { onConflict: 'company_id,serial' })
-    return nothing('not linked to a customer')
-  }
+  if (!customerId) return onlyCustom('not linked to a customer')
 
   const { data: row } = await db
     .from('customers')
@@ -116,9 +126,10 @@ export async function GET(req: NextRequest) {
   const ssid = wifiNameFor(cfg.wifiName, customer)
   // A generated password is generated once and kept, so it stays the same.
   const pass =
-    cfg.wifiPassword === 'random' && prev?.wifi_password
+    custom ??
+    (cfg.wifiPassword === 'random' && prev?.wifi_password
       ? prev.wifi_password
-      : wifiPasswordFor(cfg.wifiPassword, customer, randomPassword)
+      : wifiPasswordFor(cfg.wifiPassword, customer, randomPassword))
   const pppoe = cfg.pppoe && customer.pppoe && customer.pppoeUser && customer.pppoePass
     ? { user: customer.pppoeUser, pass: customer.pppoePass }
     : null
@@ -129,7 +140,7 @@ export async function GET(req: NextRequest) {
       ...seen,
       version,
       wifi_name: ssid,
-      wifi_password: cfg.wifiPassword === 'random' ? pass : null,
+      wifi_password: !custom && cfg.wifiPassword === 'random' ? pass : null,
       ...(prev?.version !== version ? { sent_at: new Date().toISOString() } : {}),
     },
     { onConflict: 'company_id,serial' }

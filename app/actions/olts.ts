@@ -35,7 +35,7 @@ import { customerUsage, type UsageDay } from '@/lib/data/usage'
 import { displayName, getSession } from '@/lib/session'
 import { tenantClient } from '@/lib/supabase/tenant'
 import { cleanOnuConfig, type OnuConfig } from '@/lib/acs/config'
-import { findAcsDevice, rebootAcsDevice, resendAcsSetup } from '@/lib/acs/genieacs'
+import { findAcsDevice, rebootAcsDevice, resendAcsSetup, serialForms } from '@/lib/acs/genieacs'
 import { acsStepFor, acsUrl, getOnuConfig, setOnuConfig } from '@/lib/data/onu-config'
 import { parseDistance, saveDistance } from '@/lib/data/splitters'
 
@@ -1413,6 +1413,161 @@ export async function onuAcsStatus(serial: string): Promise<{ ok: true; status: 
       wifiName: row?.wifi_name ?? null,
       wifiPassword: can(session.profile.role, 'manage_router_tunnels') ? row?.wifi_password ?? null : null,
     },
+  }
+}
+
+export type WifiPasswordResult = { ok: true; message: string; connected: boolean } | { ok: false; error: string }
+
+/**
+ * Sets the Wi-Fi password on one customer's ONU (migration 0086). Saved
+ * against the ONU, and sent through ISPMan's ACS: straight away if the ONU is
+ * connected to it, otherwise the first time it checks in. It wins over the
+ * company's Wi-Fi password rule.
+ */
+export async function setOnuWifiPassword(serial: string, password: string): Promise<WifiPasswordResult> {
+  const session = await getSession()
+  if (!can(session.profile.role, 'edit_customer')) return { ok: false, error: 'You do not have permission to do that.' }
+  const pass = String(password ?? '')
+  // WPA2: 8 to 63 characters, printable, no space at either end.
+  if (pass.length < 8 || pass.length > 63) return { ok: false, error: 'A Wi-Fi password needs 8 to 63 characters.' }
+  if (!/^[\x21-\x7E][\x20-\x7E]*[\x21-\x7E]$/.test(pass)) {
+    return { ok: false, error: 'Use letters, numbers and ordinary symbols only, with no space at the start or end.' }
+  }
+  const forms = serialForms(String(serial ?? ''))
+  const db = tenantClient()
+  // Only an ONU on one of this company's OLTs, saved under the serial the OLT uses.
+  const { data: onu } = await db
+    .from('olt_onus')
+    .select('serial')
+    .eq('company_id', session.company.id)
+    .in('serial', forms)
+    .limit(1)
+    .maybeSingle()
+  const sn = (onu as { serial: string } | null)?.serial
+  if (!sn) return { ok: false, error: 'This ONU is not on any of your OLTs.' }
+
+  const { error } = await db.from('onu_acs').upsert(
+    {
+      company_id: session.company.id,
+      serial: sn,
+      wifi_password_custom: pass,
+      wifi_password_custom_at: new Date().toISOString(),
+      wifi_password_custom_by: session.profile.email,
+    },
+    { onConflict: 'company_id,serial' }
+  )
+  if (error) return { ok: false, error: 'Could not save it: ' + error.message }
+  await logEvent({
+    type: 'onu_wifi_password',
+    tag: '[olt]',
+    details: 'Wi-Fi password changed for ONU ' + sn + ' | by=' + session.profile.email,
+  })
+
+  let device = null
+  try {
+    device = await findAcsDevice(sn)
+  } catch {
+    device = null
+  }
+  if (!device) {
+    return {
+      ok: true,
+      connected: false,
+      message: 'Saved. This ONU is not connected to ISPMan yet, so the password goes in the first time it connects.',
+    }
+  }
+  try {
+    const how = await resendAcsSetup(device)
+    return {
+      ok: true,
+      connected: true,
+      message:
+        how === 'done'
+          ? 'Sent. The ONU has the new password now. Its Wi-Fi restarts, so phones and laptops need the new password to reconnect.'
+          : 'Saved. The ONU gets it when it next checks in, within about 5 minutes.',
+    }
+  } catch (err) {
+    return {
+      ok: true,
+      connected: true,
+      message: 'Saved, but the ONU could not be reached just now (' + (err instanceof Error ? err.message : String(err)) + '). It gets the password when it next checks in.',
+    }
+  }
+}
+
+/**
+ * Points one ONU already in service at ISPMan's ACS, through its OLT, so its
+ * Wi-Fi can be set from ISPMan. A change on the OLT: company admins only,
+ * ZTE only for now, and only once the company has chosen the VLAN the ONUs
+ * reach ISPMan on (OLT settings, "Inside the ONU").
+ */
+export async function connectOnuToAcs(serial: string): Promise<OltActionResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'Only a company admin can change the OLT for this.' }
+  const forms = serialForms(String(serial ?? ''))
+  const { data: dev } = await tenantClient()
+    .from('network_devices')
+    .select('olt_id, onu_ref, serial')
+    .eq('company_id', session.company.id)
+    .eq('kind', 'onu')
+    .in('serial', forms)
+    .not('olt_id', 'is', null)
+    .not('onu_ref', 'is', null)
+    .limit(1)
+    .maybeSingle()
+  const d = dev as { olt_id: number; onu_ref: string; serial: string } | null
+  if (!d) return { ok: false, error: 'ISPMan does not know which OLT port this ONU is on yet.' }
+  const cfg = await getOnuConfig(session.company.id)
+  if (!cfg.acs.vlan) {
+    return { ok: false, error: 'First choose the VLAN your ONUs reach ISPMan on: OLT settings, "Inside the ONU: Wi-Fi and internet".' }
+  }
+  const r = await reach(session.company.id, d.olt_id)
+  if ('error' in r) return { ok: false, error: r.error as string }
+  if (!oltFeatures(r.olt.brand).writes || !r.driver.connectAcs) {
+    return { ok: false, error: 'ISPMan can only do this on ZTE OLTs so far. On other ONUs, set the ACS address on the ONU itself: ' + acsUrl() }
+  }
+  try {
+    const problem = await r.driver.connectAcs(r.target, r.login, d.onu_ref, { url: acsUrl(), vlan: cfg.acs.vlan })
+    if (problem) return { ok: false, error: 'The OLT did not take it: ' + problem }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  }
+  await logEvent({
+    type: 'onu_acs_connect',
+    tag: '[olt]',
+    details: 'ONU ' + d.serial + ' (' + d.onu_ref + ') pointed at ISPMan ACS on VLAN ' + cfg.acs.vlan + ' | by=' + session.profile.email,
+  })
+  return { ok: true, message: 'Done. The ONU should connect to ISPMan within a few minutes.' }
+}
+
+/** Whether ISPMan can reach inside this ONU, and the Wi-Fi password last set from its page. */
+export async function onuWifiState(serial: string): Promise<
+  { ok: true; connected: boolean; lastSeen: string | null; wifiNames: string[]; custom: string | null; customAt: string | null } | { ok: false; error: string }
+> {
+  const session = await getSession()
+  if (!can(session.profile.role, 'edit_customer')) return { ok: false, error: 'You do not have permission to see this.' }
+  const forms = serialForms(String(serial ?? ''))
+  const { data } = await tenantClient()
+    .from('onu_acs')
+    .select('wifi_password_custom, wifi_password_custom_at, last_seen')
+    .eq('company_id', session.company.id)
+    .in('serial', forms)
+    .limit(1)
+    .maybeSingle()
+  const row = data as { wifi_password_custom: string | null; wifi_password_custom_at: string | null; last_seen: string | null } | null
+  let device = null
+  try {
+    device = await findAcsDevice(forms[0] ?? '')
+  } catch {
+    device = null
+  }
+  return {
+    ok: true,
+    connected: Boolean(device),
+    lastSeen: device?.lastInform ?? row?.last_seen ?? null,
+    wifiNames: device?.wifiNames ?? [],
+    custom: row?.wifi_password_custom ?? null,
+    customAt: row?.wifi_password_custom_at ?? null,
   }
 }
 
