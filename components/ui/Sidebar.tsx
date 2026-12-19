@@ -36,6 +36,7 @@ const ICONS: Record<IconKey, LucideIcon> = {
   shield: Shield,
   upload: Upload,
   mapPin: MapPin,
+  wifi: Wifi,
 }
 
 export type SidebarProps = {

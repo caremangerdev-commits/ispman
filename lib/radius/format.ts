@@ -283,20 +283,27 @@ export function normaliseUsername(value: string): string {
 }
 
 /**
- * The RADIUS username for a customer: the MAC for DHCP and hotspot, the PPPoE
- * username for PPPoE.
+ * The RADIUS username for a customer: the username for PPPoE and for a hotspot
+ * customer given one, otherwise the MAC.
  *
  * This is the same rule the provisioning path applies before writing radcheck
  * (see loadNetworkTarget in app/actions/customers.ts), and it has to match, or
  * a PPPoE customer is provisioned under one identity and read back under
  * another — which is exactly why their accounting rows were never found.
  */
+/**
+ * True when the customer signs in with a username: PPPoE always, hotspot when
+ * a username was given (a hotspot customer without one is let on by device).
+ */
+export function usesLogin(customer: { customerType: string | null; pppoeUsername: string | null }): boolean {
+  if (customer.customerType === 'pppoe') return true
+  return customer.customerType === 'hotspot' && Boolean(customer.pppoeUsername?.trim())
+}
+
 export function radiusIdentity(customer: {
   customerType: string | null
   macAddress: string | null
   pppoeUsername: string | null
 }): string | null {
-  return (
-    customer.customerType === 'pppoe' ? customer.pppoeUsername : customer.macAddress
-  ) ?? null
+  return (usesLogin(customer) ? customer.pppoeUsername : customer.macAddress) ?? null
 }

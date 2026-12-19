@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { radiusPool } from '@/lib/radius-db'
-import { normaliseUsername } from '@/lib/radius/format'
+import { normaliseUsername, radiusIdentity } from '@/lib/radius/format'
 import { tenantClient } from '@/lib/supabase/tenant'
 
 /**
@@ -75,11 +75,14 @@ async function companyCustomers(companyId: number): Promise<{ customers: Cust[];
   const [{ data: plans }, customers] = await Promise.all([
     db.from('service_plans').select('id, speed_down_mbps, speed_up_mbps').eq('company_id', companyId),
     (async () => {
-      const out: { id: number; mac_address: string | null; service_plan_id: number | null }[] = []
+      const out: {
+        id: number; mac_address: string | null; service_plan_id: number | null
+        customer_type?: string | null; pppoe_username?: string | null
+      }[] = []
       for (let from = 0; ; from += 1000) {
         const { data } = await db
           .from('customers')
-          .select('id, mac_address, service_plan_id')
+          .select('id, mac_address, service_plan_id, customer_type, pppoe_username')
           .eq('company_id', companyId)
           .order('id')
           .range(from, from + 999)
@@ -98,11 +101,21 @@ async function companyCustomers(companyId: number): Promise<{ customers: Cust[];
   }
   return {
     planRates,
+    // `mac` is the RADIUS username: the login for a PPPoE customer or a
+    // hotspot customer with one, otherwise the MAC (radiusIdentity's rule).
     customers: customers
-      .filter((c) => c.mac_address && c.mac_address.trim())
       .map((c) => ({
+        c,
+        identity: radiusIdentity({
+          customerType: c.customer_type ?? null,
+          macAddress: c.mac_address,
+          pppoeUsername: c.pppoe_username ?? null,
+        }),
+      }))
+      .filter(({ identity }) => identity && identity.trim())
+      .map(({ c, identity }) => ({
         id: c.id,
-        mac: normaliseUsername(c.mac_address as string),
+        mac: normaliseUsername(identity as string),
         rate: c.service_plan_id ? byPlan.get(c.service_plan_id) ?? null : null,
       })),
   }

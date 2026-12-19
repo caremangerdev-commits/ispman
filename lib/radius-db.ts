@@ -126,14 +126,21 @@ export async function activateInRadius(mac: string, expiry: string): Promise<voi
     try {
       await conn.beginTransaction()
 
-      await conn.execute('DELETE FROM radcheck WHERE username = ?', [username])
-      await conn.query(
-        'INSERT INTO radcheck (username, attribute, op, value) VALUES ?',
-        [[
-          [username, AUTH_TYPE, ':=', 'Accept'],
-          [username, EXPIRATION, ':=', expiry],
-        ]]
+      // A login customer's password survives re-activation, and while it is
+      // there no Auth-Type := Accept is written, because Accept lets any
+      // password through. See lib/hotspot/radius.ts#setLoginPassword.
+      await conn.execute(
+        "DELETE FROM radcheck WHERE username = ? AND attribute <> 'Cleartext-Password'",
+        [username]
       )
+      const [pw] = await conn.execute(
+        "SELECT 1 FROM radcheck WHERE username = ? AND attribute = 'Cleartext-Password' LIMIT 1",
+        [username]
+      )
+      const rows: string[][] = (pw as unknown[]).length > 0
+        ? [[username, EXPIRATION, ':=', expiry]]
+        : [[username, AUTH_TYPE, ':=', 'Accept'], [username, EXPIRATION, ':=', expiry]]
+      await conn.query('INSERT INTO radcheck (username, attribute, op, value) VALUES ?', [rows])
 
       await conn.commit()
     } catch (err) {

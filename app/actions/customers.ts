@@ -22,7 +22,7 @@ import { getDefaultBillDate, getDefaultMonthlyRate, getExpiryClock } from '@/lib
 import { describeMacHolders, findMacHolders, type MacHolder } from '@/lib/data/mac-holders'
 import { FIRST_MONTH_EVENTS, provisionPlan, type ProvisionPlan } from '@/lib/data/provision'
 import { canonicalMac } from '@/lib/mac'
-import { applyExpiryClock } from '@/lib/radius/format'
+import { applyExpiryClock, normaliseUsername, radiusIdentity, usesLogin } from '@/lib/radius/format'
 import { getSchemaCapabilities } from '@/lib/schema'
 import {
   ACTION_EVENT_TYPE, applyRadiusWrite, networkEventDetails, networkFailureDetails,
@@ -30,6 +30,8 @@ import {
 } from '@/lib/radius/operations'
 import { getSession } from '@/lib/session'
 import { tenantClient } from '@/lib/supabase/tenant'
+import { getRadiusStatus, radiusConfigured } from '@/lib/radius-db'
+import { setLoginPassword } from '@/lib/hotspot/radius'
 import {
   toConnectionType, toCustomerCategory, toCustomerType, toExpiryMode,
 } from '@/lib/types'
@@ -628,10 +630,46 @@ export async function updateCustomer(
   const planChanged = 'service_plan_id' in patch && (patch.service_plan_id ?? null) !== (before.service_plan_id ?? null)
   const macChanged = 'mac_address' in patch && (patch.mac_address ?? null) !== macBefore
   if (planChanged || macChanged) await syncPlanSpeedsQuietly(company.id, [id], profile.email)
+  if ('pppoe_password' in patch || 'pppoe_username' in patch || 'customer_type' in patch) {
+    await syncLoginPassword(company.id, id)
+  }
 
   revalidatePath('/dashboard/customers/' + id)
   revalidatePath('/dashboard/customers')
   return { ok: true }
+}
+
+/**
+ * Makes RADIUS ask a login customer (PPPoE, or hotspot with a username) for
+ * their password. Only for a customer already on the network: a password row
+ * on its own, with no expiry beside it, would let them on with no end date, so
+ * a customer not yet provisioned is left alone and picked up at provisioning.
+ * Never fails the edit: the record is saved either way.
+ */
+async function syncLoginPassword(companyId: number, id: number): Promise<void> {
+  try {
+    if (!radiusConfigured()) return
+    const { data } = await tenantClient()
+      .from('customers')
+      .select('customer_type, mac_address, pppoe_username, pppoe_password')
+      .eq('company_id', companyId)
+      .eq('id', id)
+      .maybeSingle()
+    const c = data as {
+      customer_type: string | null; mac_address: string | null
+      pppoe_username: string | null; pppoe_password: string | null
+    } | null
+    if (!c) return
+    const who = { customerType: c.customer_type, pppoeUsername: c.pppoe_username, macAddress: c.mac_address }
+    if (!usesLogin(who)) return
+    const identity = radiusIdentity(who)
+    if (!identity) return
+    const status = await getRadiusStatus(identity)
+    if (!status.exists) return
+    await setLoginPassword(normaliseUsername(identity), c.pppoe_password?.trim() || null)
+  } catch (err) {
+    console.error('[radius] login password sync failed for customer %d:', id, err)
+  }
 }
 
 /**
@@ -932,7 +970,11 @@ async function loadNetworkTarget(
   return {
     fullName:
       [row?.first_name, row?.last_name].filter(Boolean).join(' ') || 'Customer #' + id,
-    identity: (row?.customer_type === 'pppoe' ? row?.pppoe_username : row?.mac_address) ?? null,
+    identity: radiusIdentity({
+      customerType: row?.customer_type ?? null,
+      macAddress: row?.mac_address ?? null,
+      pppoeUsername: row?.pppoe_username ?? null,
+    }),
     cutOffDate: row?.cut_off_date ?? null,
   }
 }
@@ -1115,6 +1157,7 @@ async function runNetworkAction(opts: {
   }
 
   // --- 4. anything that follows from the write -----------------------------
+  if (action === 'provision' && result.ok && !result.skipped) await syncLoginPassword(company.id, id)
   const note = !result.skipped && opts.afterWrite ? await opts.afterWrite(target) : null
 
   revalidatePath('/dashboard/customers')

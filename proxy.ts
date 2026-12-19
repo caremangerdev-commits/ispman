@@ -50,6 +50,9 @@ const PUBLIC_PATHS = [
   // route signs them in itself, from the token in the path; nothing else under
   // /demo shows any data.
   '/demo',
+  // The hotspot sign-in page a router downloads once (app/hotspot-login). It
+  // holds the company's name and nothing else.
+  '/hotspot-login',
 ]
 
 /**

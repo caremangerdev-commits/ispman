@@ -1,0 +1,56 @@
+# ISPMan hotspot codes. Goes in /etc/freeradius/3.0/policy.d/.
+#
+# ispman_hotspot is called from `authorize` in sites-enabled/default, right
+# before ispman_walled_garden. ispman_hotspot_used is called from `post-auth`,
+# before sql.
+#
+# A code is a RADIUS user whose password is the code (radcheck
+# Cleartext-Password). Its plan is its row in ispman_voucher: seconds it lasts
+# from the first sign-in, and an optional data allowance in bytes. Every
+# sign-in, one query answers: is this a code, and if so has it been cancelled,
+# run out of time, or used its data — or how much is left. A user that is not a
+# code (every DHCP MAC, every PPPoE login) gets an empty answer and nothing here
+# changes for them; the lookup is by primary key and the radacct sums only run
+# for a code.
+#
+# What is left goes to the router: Session-Timeout for time, and
+# Mikrotik-Total-Limit (+ -Gigawords) for data. The router counts down during
+# the session; this file remembers between sessions. Usage reaches radacct
+# every 5 minutes through Acct-Interim-Interval.
+
+ispman_hotspot {
+	update control {
+		&Tmp-String-1 := "%{sql:SELECT CASE WHEN v.voided = 1 THEN 'void' WHEN v.first_used_at IS NOT NULL AND v.first_used_at + INTERVAL v.duration_secs SECOND <= NOW() THEN 'expired' WHEN v.data_bytes IS NOT NULL AND (SELECT COALESCE(SUM(a.acctinputoctets + a.acctoutputoctets), 0) FROM radacct a WHERE a.username = v.username) >= v.data_bytes THEN 'used' ELSE CONCAT('ok:', IF(v.first_used_at IS NULL, v.duration_secs, TIMESTAMPDIFF(SECOND, NOW(), v.first_used_at + INTERVAL v.duration_secs SECOND)), ':', IF(v.data_bytes IS NULL, '', MOD(v.data_bytes - (SELECT COALESCE(SUM(a.acctinputoctets + a.acctoutputoctets), 0) FROM radacct a WHERE a.username = v.username), 4294967296)), ':', IF(v.data_bytes IS NULL, '', FLOOR((v.data_bytes - (SELECT COALESCE(SUM(a.acctinputoctets + a.acctoutputoctets), 0) FROM radacct a WHERE a.username = v.username)) / 4294967296))) END FROM ispman_voucher v WHERE v.username = '%{User-Name}' LIMIT 1}"
+	}
+
+	if (&control:Tmp-String-1 && (&control:Tmp-String-1 != "")) {
+		if (&control:Tmp-String-1 =~ /^ok:([0-9]+):([0-9]*):([0-9]*)$/) {
+			update reply {
+				&Session-Timeout := "%{1}"
+				&Acct-Interim-Interval := 300
+			}
+			if ("%{2}" != "") {
+				update reply {
+					&Mikrotik-Total-Limit := "%{2}"
+					&Mikrotik-Total-Limit-Gigawords := "%{3}"
+				}
+			}
+		}
+		else {
+			update reply {
+				&Reply-Message := "This code has run out."
+			}
+			reject
+		}
+	}
+}
+
+# The clock starts at the first sign-in that succeeds, not when the code was
+# printed or typed wrong.
+ispman_hotspot_used {
+	if (&control:Tmp-String-1 && (&control:Tmp-String-1 =~ /^ok:/)) {
+		update control {
+			&Tmp-String-2 := "%{sql:UPDATE ispman_voucher SET first_used_at = NOW() WHERE username = '%{User-Name}' AND first_used_at IS NULL}"
+		}
+	}
+}

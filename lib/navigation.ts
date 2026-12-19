@@ -9,7 +9,7 @@ export type IconKey =
   | 'dashboard' | 'users' | 'userPlus' | 'calendarX' | 'alertTriangle'
   | 'creditCard' | 'fileText' | 'receipt' | 'network' | 'router'
   | 'lifeBuoy' | 'sliders' | 'settings' | 'usersRound' | 'building'
-  | 'globe' | 'shield' | 'messageSquare' | 'upload' | 'mapPin'
+  | 'globe' | 'shield' | 'messageSquare' | 'upload' | 'mapPin' | 'wifi'
 
 export type NavItem = {
   label: string
@@ -54,6 +54,9 @@ const SECTIONS: NavSection[] = [
       // The daily billing engine's run log (migration 0024). Same line as the
       // payments book: reading what the company was charged is reading money.
       { label: 'Billing Runs', href: '/dashboard/billing-runs', icon: 'fileText', permission: 'view_all_payments' },
+      // Hotspot codes sold over the counter. One item: its pages (plans,
+      // online now, router setup) are tabs inside it, shown by permission.
+      { label: 'Hotspot', href: '/dashboard/hotspot', icon: 'wifi', permission: 'record_payment' },
     ],
   },
   {
