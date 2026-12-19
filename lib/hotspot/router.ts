@@ -31,15 +31,34 @@ export type HotspotRouterState = {
 
 const get = (rows: RouterOsRow[], pred: (r: RouterOsRow) => boolean) => rows.find(pred)
 
+/**
+ * One command at a time: the session reads replies in order, so commands sent
+ * together could have their answers mixed up.
+ */
 async function read(s: RouterOsSession) {
-  const [ifaces, bridgePorts, addrs, dhcp, hotspots] = await Promise.all([
-    s.command('/interface/print', '=.proplist=name,type,disabled'),
-    s.command('/interface/bridge/port/print', '=.proplist=interface,bridge'),
-    s.command('/ip/address/print', '=.proplist=.id,address,interface,comment'),
-    s.command('/ip/dhcp-server/print', '=.proplist=.id,name,interface'),
-    s.command('/ip/hotspot/print', '=.proplist=.id,name,interface'),
-  ])
-  return { ifaces, bridgePorts, addrs, dhcp, hotspots }
+  const ifaces = await s.command('/interface/print', '=.proplist=name,type,disabled')
+  const bridgePorts = await s.command('/interface/bridge/port/print', '=.proplist=interface,bridge')
+  const addrs = await s.command('/ip/address/print', '=.proplist=.id,address,interface,comment')
+  const dhcp = await s.command('/ip/dhcp-server/print', '=.proplist=.id,name,interface')
+  const hotspots = await s.command('/ip/hotspot/print', '=.proplist=.id,name,interface')
+  const clients = await s.command('/ip/dhcp-client/print', '=.proplist=interface')
+  const pppoe = await s.command('/interface/pppoe-client/print', '=.proplist=interface').catch(() => [] as RouterOsRow[])
+  const pppServers = await s.command('/interface/pppoe-server/server/print', '=.proplist=interface').catch(() => [] as RouterOsRow[])
+  const wan = await internetPort(s)
+  return { ifaces, bridgePorts, addrs, dhcp, hotspots, clients, pppoe, pppServers, wan }
+}
+
+/** Why a port must not become the hotspot, or null when it is free. */
+function busyReason(r: Awaited<ReturnType<typeof read>>, name: string): string | null {
+  if (name === r.wan) return 'the router’s internet port'
+  if (r.clients.some((c) => c.interface === name) || r.pppoe.some((c) => c.interface === name)) return 'an internet port'
+  const dhcp = r.dhcp.find((d) => d.interface === name && d.name !== NAME)
+  if (dhcp) return 'already gives addresses to devices (' + dhcp.name + ')'
+  if (r.pppServers.some((p) => p.interface === name)) return 'already has PPPoE customers'
+  if (r.hotspots.some((h) => h.interface === name && h.name !== NAME)) return 'already has a hotspot'
+  const addr = r.addrs.find((a) => a.interface === name && a.comment !== COMMENT)
+  if (addr) return 'already has the address ' + addr.address
+  return null
 }
 
 /** Whether the hotspot is on, and which ports could carry it. */
@@ -51,15 +70,7 @@ export async function readHotspotRouter(router: PollTarget): Promise<HotspotRout
     const keep = new Set(['ether', 'vlan', 'bridge', 'wlan', 'wifi'])
     const ports: HotspotPort[] = r.ifaces
       .filter((i) => keep.has(i.type ?? '') && !inBridge.has(i.name ?? '') && i.name !== 'wg-ispman')
-      .map((i) => {
-        const name = i.name ?? ''
-        const dhcp = get(r.dhcp, (d) => d.interface === name && d.name !== NAME)
-        const addr = get(r.addrs, (a) => a.interface === name && a.comment !== COMMENT)
-        const busy = dhcp
-          ? 'already gives addresses to devices (' + dhcp.name + ')'
-          : addr ? 'already has the address ' + addr.address : null
-        return { name, kind: i.type ?? '', busy }
-      })
+      .map((i) => ({ name: i.name ?? '', kind: i.type ?? '', busy: busyReason(r, i.name ?? '') }))
     const addr = get(r.addrs, (a) => a.comment === COMMENT)
     return { on: Boolean(mine), port: mine?.interface ?? null, address: addr?.address ?? null, ports }
   })
@@ -112,15 +123,13 @@ export async function turnOnHotspot(
     if (r.bridgePorts.some((b) => b.interface === opts.port)) {
       throw new HotspotSetupError(opts.port + ' is part of a bridge. Pick the bridge, or a port on its own.')
     }
-    const busy = get(r.dhcp, (d) => d.interface === opts.port)
-    if (busy) throw new HotspotSetupError(opts.port + ' already gives addresses to devices (' + busy.name + '). Pick a port without customers on it.')
-    if (get(r.hotspots, (h) => h.interface === opts.port)) throw new HotspotSetupError(opts.port + ' already has a hotspot.')
+    const busy = busyReason(r, opts.port)
+    if (busy) throw new HotspotSetupError(opts.port + ' can’t be used: ' + busy + '. Pick a free port.')
     const clash = r.addrs.find((a) => a.address && overlaps(a.address, net))
     if (clash) throw new HotspotSetupError(net + ' is already used on the router (' + clash.address + ' on ' + clash.interface + '). Pick another address.')
 
-    const wan = await internetPort(s)
+    const wan = r.wan
     if (!wan) throw new HotspotSetupError('Could not tell which port the router reaches the internet by.')
-    if (wan === opts.port) throw new HotspotSetupError(opts.port + ' is the router’s internet port.')
 
     const radius = (await s.command('/radius/print', '?address=' + TUNNEL_SERVER_IP, '=.proplist=.id'))[0]
     if (!radius) throw new HotspotSetupError('This router is not set to check sign-ins with ISPMan. Run its setup command first.')
