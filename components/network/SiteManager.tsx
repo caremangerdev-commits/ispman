@@ -42,7 +42,7 @@ export function summarise(rows: InventoryRow[]): string {
   for (const r of rows) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1)
   if (counts.size === 0) return 'Nothing here yet'
   return [...counts]
-    .map(([k, n]) => n + ' ' + kindLabel(k).toLowerCase() + (n === 1 ? '' : 's'))
+    .map(([k, n]) => n + ' ' + kindLabel(k).replace(' / sector', '').toLowerCase() + (n === 1 ? '' : 's'))
     .join(', ')
 }
 

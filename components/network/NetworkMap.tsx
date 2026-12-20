@@ -128,7 +128,7 @@ function Node({
         <span className="min-w-0">
           <span className="block truncate text-xs font-semibold text-white">{row?.name ?? 'Removed device'}</span>
           <span className="block truncate text-[10px] text-gray-500">
-            {row ? kindLabel(row.kind) : ''}
+            {row ? kindLabel(row.kind).replace(' / sector', '') : ''}
             {row?.ip ? ' · ' + row.ip : ''}
           </span>
           {node.port ? <span className="block truncate font-mono text-[9px] text-gray-500">its port {node.port}</span> : null}

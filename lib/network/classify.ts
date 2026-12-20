@@ -17,7 +17,7 @@ export const DEVICE_KINDS = [
   { kind: 'router', label: 'Router' },
   { kind: 'olt', label: 'OLT' },
   { kind: 'onu', label: 'ONU' },
-  { kind: 'ap', label: 'Access point' },
+  { kind: 'ap', label: 'Access point / sector' },
   { kind: 'cpe', label: 'Customer radio (CPE)' },
   { kind: 'backhaul', label: 'Backhaul link' },
   { kind: 'switch', label: 'Switch' },

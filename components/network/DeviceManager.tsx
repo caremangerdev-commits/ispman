@@ -104,18 +104,15 @@ function AddForm({ onDone }: { onDone: () => void }) {
     if (res.ok) onDone()
     return res
   }, null)
-  // No type chosen at first: the form asks what the device is, rather than
-  // opening on one type that most additions then have to change.
-  const [kind, setKind] = useState('')
+  const [kind, setKind] = useState('ap')
 
   return (
     <form action={action} className="space-y-4">
       <div className="flex items-center gap-4">
-        {kind ? <DeviceIcon kind={kind} className="h-14 w-14 shrink-0 text-blue-300" /> : null}
+        <DeviceIcon kind={kind} className="h-14 w-14 shrink-0 text-blue-300" />
         <div className="flex-1">
           <label className={label} htmlFor="dev-kind">Type of device</label>
-          <select id="dev-kind" name="kind" className={input} value={kind} onChange={(e) => setKind(e.target.value)} required>
-            <option value="" disabled>Choose a type…</option>
+          <select id="dev-kind" name="kind" className={input} value={kind} onChange={(e) => setKind(e.target.value)}>
             {DEVICE_KINDS.map((k) => (
               <option key={k.kind} value={k.kind}>{k.label}</option>
             ))}
@@ -123,7 +120,7 @@ function AddForm({ onDone }: { onDone: () => void }) {
         </div>
       </div>
 
-      {!kind ? null : kind === 'router' ? (
+      {kind === 'router' ? (
         <p className="rounded-lg border border-gray-800 bg-gray-950/50 px-3 py-3 text-xs leading-relaxed text-gray-300">
           Routers are added under{' '}
           <Link href="/dashboard/settings/tunnels" className="text-blue-400 hover:underline">
@@ -171,7 +168,7 @@ function Fields() {
     <div className="grid gap-4 sm:grid-cols-2">
       <div>
         <label className={label} htmlFor="dev-name">Name</label>
-        <input id="dev-name" name="name" className={input} placeholder="Tower 2 north AP" required maxLength={120} />
+        <input id="dev-name" name="name" className={input} placeholder="Tower 2 north sector" required maxLength={120} />
       </div>
       <div>
         <label className={label} htmlFor="dev-brand">Brand</label>
