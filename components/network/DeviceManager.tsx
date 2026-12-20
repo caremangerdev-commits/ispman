@@ -11,7 +11,7 @@ import {
   type DeviceActionResult, type DiscoverResult, type FoundDevice,
 } from '@/app/actions/devices'
 import { DeviceIcon } from '@/components/network/DeviceIcon'
-import { DEVICE_BRANDS, DEVICE_KINDS, kindLabel } from '@/lib/network/classify'
+import { DEVICE_BRANDS, DEVICE_KINDS, equipmentLabel, kindLabel } from '@/lib/network/classify'
 import type { RadioReading } from '@/lib/network/radio-snmp'
 import { RadioSnmpPanel, SnmpLine } from '@/components/network/RadioSnmp'
 
@@ -33,6 +33,8 @@ export type InventoryRow = {
   name: string
   brand: string | null
   model: string | null
+  /** Radios: 'ap' or 'station', as read from the radio. */
+  radioMode?: string | null
   ip: string | null
   mac: string | null
   where: string | null
@@ -279,7 +281,7 @@ function FoundTable({
                   className="rounded-md border border-gray-700 bg-gray-950 px-2 py-1 text-xs text-gray-100"
                 >
                   {DEVICE_KINDS.filter((k) => k.kind !== 'olt').map((k) => (
-                    <option key={k.kind} value={k.kind}>{foundKindLabel(k.kind, f.model)}</option>
+                    <option key={k.kind} value={k.kind}>{equipmentLabel(k.kind, f.model)}</option>
                   ))}
                 </select>
               </td>
@@ -295,25 +297,6 @@ function FoundTable({
       </table>
     </div>
   )
-}
-
-/**
- * A found device's type with its model: "Access point / Rocket 5AC",
- * "Station / LiteBeam 5AC". Says what the device does and what it is.
- */
-const FOUND_ROLE: Record<string, string> = {
-  ap: 'Access point',
-  cpe: 'Station',
-  backhaul: 'Backhaul link',
-  switch: 'Switch',
-  router: 'Router',
-  onu: 'ONU',
-  other: 'Other',
-}
-
-function foundKindLabel(kind: string, model: string | null): string {
-  const role = FOUND_ROLE[kind] ?? kindLabel(kind)
-  return model ? role + ' / ' + model : role
 }
 
 function Discover({ sites }: { sites: SiteOption[] }) {

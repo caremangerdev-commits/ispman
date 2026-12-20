@@ -93,3 +93,24 @@ function ubiquiti(all: string): { kind: DeviceKind } {
   if (has(all, 'rocket', 'prismstation', 'liteap', 'lap-', 'basestation')) return { kind: 'ap' }
   return { kind: 'cpe' }
 }
+
+const ROLE: Record<string, string> = {
+  ap: 'Access point',
+  cpe: 'Station',
+  backhaul: 'Backhaul link',
+  switch: 'Switch',
+  router: 'Router',
+  olt: 'OLT',
+  onu: 'ONU',
+  other: 'Other',
+}
+
+/**
+ * What a device does and what it is: "Access point / Rocket 5AC",
+ * "Station / Rocket 5AC". A radio's own mode, when ISPMan has read it, wins
+ * over its type, since the same model can be either.
+ */
+export function equipmentLabel(kind: string, model: string | null, radioMode?: string | null): string {
+  const role = radioMode === 'station' ? 'Station' : radioMode === 'ap' ? 'Access point' : ROLE[kind] ?? kindLabel(kind)
+  return model ? role + ' / ' + model : role
+}

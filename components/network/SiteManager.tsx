@@ -16,7 +16,7 @@ import { NetworkMap, type MapRouterInfo } from '@/components/network/NetworkMap'
 import type { NetworkMap as NetworkMapData } from '@/lib/network/topology'
 import type { SiteRadios } from '@/lib/network/site-radios'
 import { Modal } from '@/components/settings/Modal'
-import { kindLabel } from '@/lib/network/classify'
+import { equipmentLabel, kindLabel } from '@/lib/network/classify'
 import { SITE_KINDS, siteKindLabel } from '@/lib/network/site-kinds'
 
 /**
@@ -233,9 +233,8 @@ function SiteTile({
 
 /** "Mimosa 10.11.4.15" needs no second 10.11.4.15 under it. */
 function subtitle(r: InventoryRow): string {
-  const parts = [kindLabel(r.kind)]
-  if (r.model) parts.push(r.model)
-  else if (r.brand && !r.name.toLowerCase().includes(r.brand.toLowerCase())) parts.push(r.brand)
+  const parts = [equipmentLabel(r.kind, r.model, r.radioMode)]
+  if (!r.model && r.brand && !r.name.toLowerCase().includes(r.brand.toLowerCase())) parts.push(r.brand)
   if (r.ip && !r.name.includes(r.ip)) parts.push(r.ip)
   return parts.join(' · ')
 }

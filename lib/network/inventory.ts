@@ -87,6 +87,7 @@ export async function buildInventory(companyId: number): Promise<{ rows: Invento
       name: d.name,
       brand: d.brand,
       model: d.model,
+      radioMode: d.radioMode,
       ip: d.ip,
       mac: d.mac,
       where: via ? 'seen by ' + via + (d.foundOn ? ' on ' + d.foundOn : '') : d.notes,

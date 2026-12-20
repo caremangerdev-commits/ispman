@@ -18,6 +18,8 @@ export type NetworkDevice = {
   foundOn: string | null
   source: 'manual' | 'discovered'
   notes: string | null
+  /** 'ap' or 'station', read from the radio itself; null when not read. */
+  radioMode: string | null
 }
 
 type Row = {
@@ -33,9 +35,10 @@ type Row = {
   found_on: string | null
   source: string
   notes: string | null
+  radio_mode?: string | null
 }
 
-const COLUMNS = 'id, kind, name, brand, model, ip, mac, version, found_via, found_on, source, notes'
+const COLUMNS = 'id, kind, name, brand, model, ip, mac, version, found_via, found_on, source, notes, radio_mode'
 
 const toDevice = (r: Row): NetworkDevice => ({
   id: r.id,
@@ -50,6 +53,7 @@ const toDevice = (r: Row): NetworkDevice => ({
   foundOn: r.found_on,
   source: r.source === 'discovered' ? 'discovered' : 'manual',
   notes: r.notes,
+  radioMode: r.radio_mode ?? null,
 })
 
 /** Null means migration 0056 is not applied. */

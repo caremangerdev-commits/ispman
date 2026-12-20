@@ -9,7 +9,7 @@ import { DeviceIcon } from '@/components/network/DeviceIcon'
 import type { InventoryRow } from '@/components/network/DeviceManager'
 import { atSiteKind, SiteForm, summarise, type SiteView } from '@/components/network/SiteManager'
 import { Modal } from '@/components/settings/Modal'
-import { kindLabel } from '@/lib/network/classify'
+import { equipmentLabel, kindLabel } from '@/lib/network/classify'
 import { siteKindLabel } from '@/lib/network/site-kinds'
 
 /**
@@ -104,7 +104,7 @@ function AddEquipment({ site, rows, sites, onDone }: { site: SiteView; rows: Inv
                 <td className={td}>
                   <span className="block font-medium text-white">{r.name}</span>
                   <span className="block text-[11px] text-gray-500">
-                    {kindLabel(r.kind)}
+                    {equipmentLabel(r.kind, r.model, r.radioMode)}
                     {r.ip ? ' · ' + r.ip : ''}
                   </span>
                 </td>
