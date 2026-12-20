@@ -73,14 +73,14 @@ const addDevices: HelpArticle = {
       <H2>Add one device by hand</H2>
       <OL>
         <li>Go to <B>Network → Devices</B> and click <B>Add device</B>.</li>
-        <li>Pick the <B>Type of device</B>: Access point / sector, Customer radio (CPE), Backhaul link, Switch or Other.</li>
+        <li>Pick the <B>Type of device</B>: Access point, Customer radio (CPE), Backhaul link, Switch or Other.</li>
         <li>Fill in the fields (below), then click <B>Add device</B>.</li>
         <li>In the device list, set its <B>Site</B> in the site column.</li>
       </OL>
       <Table
         head={['Field', 'What to enter', 'Example']}
         rows={[
-          ['Name', 'What your team calls it', 'Tower 2 north sector'],
+          ['Name', 'What your team calls it', 'Tower 2 north AP'],
           ['Brand', <>The maker. Pick <B>Ubiquiti</B> for airMAX radios</>, 'Ubiquiti'],
           ['Model', 'The model printed on the device', 'LiteBeam 5AC'],
           ['IP address', 'The address you log in to it on', '10.10.4.20'],
