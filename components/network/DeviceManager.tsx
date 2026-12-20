@@ -279,7 +279,7 @@ function FoundTable({
                   className="rounded-md border border-gray-700 bg-gray-950 px-2 py-1 text-xs text-gray-100"
                 >
                   {DEVICE_KINDS.filter((k) => k.kind !== 'olt').map((k) => (
-                    <option key={k.kind} value={k.kind}>{k.label}</option>
+                    <option key={k.kind} value={k.kind}>{foundKindLabel(k.kind, f.model)}</option>
                   ))}
                 </select>
               </td>
@@ -295,6 +295,25 @@ function FoundTable({
       </table>
     </div>
   )
+}
+
+/**
+ * A found device's type with its model: "Access point / Rocket 5AC",
+ * "Station / LiteBeam 5AC". Says what the device does and what it is.
+ */
+const FOUND_ROLE: Record<string, string> = {
+  ap: 'Access point',
+  cpe: 'Station',
+  backhaul: 'Backhaul link',
+  switch: 'Switch',
+  router: 'Router',
+  onu: 'ONU',
+  other: 'Other',
+}
+
+function foundKindLabel(kind: string, model: string | null): string {
+  const role = FOUND_ROLE[kind] ?? kindLabel(kind)
+  return model ? role + ' / ' + model : role
 }
 
 function Discover({ sites }: { sites: SiteOption[] }) {
