@@ -6,7 +6,7 @@ import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { routerLoginFor, type PollTarget } from '@/lib/data/router-logins'
 import {
   checkRadio, cleanCfgValue, cleanCommunity, enableSnmp, RadioError, surveyRadio,
-  type RadioLook, type RadioOutcome, type Survey,
+  type RadioLook, type RadioOutcome, type Survey, type SurveyStation,
 } from '@/lib/network/airos'
 import { checkRadioWeb, enableSnmpWeb, surveyRadioWeb } from '@/lib/network/airos-web'
 import { ensureRadioForwards, radioWebPort } from '@/lib/network/radio-forward'
@@ -644,7 +644,7 @@ export async function radioReadings(
  * An access point and the radios connected to it (opened from the list)
  * ------------------------------------------------------------------------- */
 
-export type ConnectedRadio = Station & {
+export type ConnectedRadio = Station & Partial<Omit<SurveyStation, keyof Station>> & {
   /** The device on the company's list this is, matched by IP or MAC. */
   deviceId: number | null
   model: string | null

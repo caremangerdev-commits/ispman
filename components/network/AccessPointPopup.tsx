@@ -7,7 +7,8 @@ import { createPortal } from 'react-dom'
 import { openAccessPoint, saveRadioPicture } from '@/app/actions/radios'
 import { DeviceIcon } from '@/components/network/DeviceIcon'
 import { Modal, portalTarget } from '@/components/settings/Modal'
-import type { ApView } from '@/lib/network/radio-jobs'
+import { RadioDetail } from '@/components/network/RadioDetail'
+import type { ApView, ConnectedRadio } from '@/lib/network/radio-jobs'
 
 /**
  * An access point with SNMP on, opened from the device list: its own figures
@@ -154,6 +155,7 @@ export function AccessPointPopup({ deviceId, name, onClose }: { deviceId: number
   const key = (m: string | null) => (m ? m.trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80) : '')
   const saved = (model: string, image: string) => setPictures((p) => ({ ...p, [key(model)]: image }))
   const canEdit = Boolean(view?.ok && view.canEdit)
+  const [open, setOpen] = useState<ConnectedRadio | null>(null)
 
   return createPortal(
     <Modal title={name} onClose={onClose} wide>
@@ -192,9 +194,9 @@ export function AccessPointPopup({ deviceId, name, onClose }: { deviceId: number
                   ? ', ↓' + rate(view.ap.reading.inBps) + ' ↑' + rate(view.ap.reading.outBps)
                   : ''}
               </p>
-              {canEdit && view.ap.model ? (
-                <p className="text-[11px] text-gray-500">Click a picture to add or change the one for that model.</p>
-              ) : null}
+              <p className="text-[11px] text-gray-500">
+                Click a radio for its details.{canEdit && view.ap.model ? ' Click a picture to add or change the one for that model.' : ''}
+              </p>
             </div>
             <button
               type="button"
@@ -212,7 +214,24 @@ export function AccessPointPopup({ deviceId, name, onClose }: { deviceId: number
           ) : (
             <ul className="divide-y divide-gray-800 rounded-lg border border-gray-800">
               {view.radios.map((r) => (
-                <li key={r.mac} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+                <li
+                  key={r.mac}
+                  role="button"
+                  tabIndex={0}
+                  title="Show this radio's details"
+                  onClick={(e) => {
+                    // The picture and the customer link keep their own clicks.
+                    if ((e.target as HTMLElement).closest('a, button, input')) return
+                    setOpen(r)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setOpen(r)
+                    }
+                  }}
+                  className="flex cursor-pointer flex-wrap items-center gap-3 px-3 py-2.5 hover:bg-gray-800/40 focus:bg-gray-800/40 focus:outline-none"
+                >
                   <Picture
                     model={r.model}
                     src={pictures[key(r.model)]}
@@ -266,6 +285,9 @@ export function AccessPointPopup({ deviceId, name, onClose }: { deviceId: number
             </ul>
           )}
         </div>
+      ) : null}
+      {open ? (
+        <RadioDetail radio={open} apName={name} picture={pictures[key(open.model)]} onClose={() => setOpen(null)} />
       ) : null}
     </Modal>,
     portalTarget()

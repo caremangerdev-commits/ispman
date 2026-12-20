@@ -195,6 +195,21 @@ export type SurveyStation = {
   txRate: number | null
   rxRate: number | null
   connectedSeconds: number | null
+  /** The rest is what the connected radio reports about itself through the
+   *  access point. Older firmware sends less, so each may be missing. */
+  firmware?: string | null
+  /** The access point's signal as the connected radio hears it. */
+  remoteSignal?: number | null
+  /** Per-antenna signal at the access point, dBm. */
+  chains?: number[] | null
+  txPower?: number | null
+  /** How long the connected radio has been running, seconds. */
+  radioUptime?: number | null
+  /** 'router' or 'bridge'. */
+  netRole?: string | null
+  /** Its cable port: "100 Mbps full", or 'unplugged'. */
+  lan?: string | null
+  cpu?: number | null
 }
 
 export type Survey = {
@@ -226,6 +241,17 @@ const rate = (v: unknown): number | null => {
 }
 
 /** The station list airOS prints (wstalist) or serves (/sta.cgi), into one shape. */
+/** The connected radio's cable port, from its ethlist: "100 Mbps full", or 'unplugged'. */
+function lanOf(raw: unknown): string | null {
+  if (!Array.isArray(raw)) return null
+  const ports = (raw as Record<string, unknown>[]).filter((e) => e && typeof e === 'object' && e.enabled !== false)
+  const up = ports.find((e) => e.plugged === true || Number(e.plugged) === 1)
+  if (!up) return ports.length ? 'unplugged' : null
+  const speed = Number(up.speed)
+  const duplex = up.duplex === true || Number(up.duplex) === 1 ? 'full' : up.duplex === false || Number(up.duplex) === 0 ? 'half' : ''
+  return Number.isFinite(speed) && speed > 0 ? (speed + ' Mbps ' + duplex).trim() : 'plugged in'
+}
+
 export function parseStations(raw: unknown): SurveyStation[] {
   if (!Array.isArray(raw)) return []
   const out: SurveyStation[] = []
@@ -248,6 +274,14 @@ export function parseStations(raw: unknown): SurveyStation[] {
       txRate: rate(r.tx_rate ?? r.tx),
       rxRate: rate(r.rx_rate ?? r.rx),
       connectedSeconds: n(r.uptime),
+      firmware: s(remote.version),
+      remoteSignal: n(remote.signal),
+      chains: Array.isArray(r.chainrssi) ? (r.chainrssi as unknown[]).map(Number).filter((x) => Number.isFinite(x) && x !== 0).map((x) => (x > 0 ? x - 96 : x)) : null,
+      txPower: n(remote.tx_power),
+      radioUptime: n(remote.uptime),
+      netRole: s(remote.netrole),
+      lan: lanOf(remote.ethlist),
+      cpu: n(remote.cpuload),
     })
   }
   return out.sort((a, b) => (b.signal ?? -999) - (a.signal ?? -999))
