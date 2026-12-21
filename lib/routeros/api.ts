@@ -325,6 +325,8 @@ export type SimpleQueue = {
   /** Bytes the customer has uploaded. */
   tx: number
   disabled: boolean
+  /** Packets the queue has thrown away for going over the limit, upload (from the customer). */
+  dropUp: number
 }
 
 /**
@@ -344,19 +346,21 @@ export type SimpleQueue = {
 export async function readSimpleQueues(session: RouterOsSession): Promise<SimpleQueue[]> {
   const rows = await session.command(
     '/queue/simple/print',
-    '=.proplist=name,target,bytes,disabled'
+    '=.proplist=name,target,bytes,disabled,dropped'
   )
   const queues: SimpleQueue[] = []
   for (const row of rows) {
     const target = (row.target ?? '').trim()
     if (!target) continue
     const [tx, rx] = (row.bytes ?? '0/0').split('/')
+    const [dropUp] = (row.dropped ?? '0/0').split('/')
     queues.push({
       name: row.name ?? '',
       target,
       rx: Number.parseInt(rx, 10) || 0,
       tx: Number.parseInt(tx, 10) || 0,
       disabled: row.disabled === 'true',
+      dropUp: Number.parseInt(dropUp, 10) || 0,
     })
   }
   return queues

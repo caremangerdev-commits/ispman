@@ -5,6 +5,7 @@ import { instantToDateOnly } from '@/lib/format'
 import { canonicalMac } from '@/lib/mac'
 import { readDhcpLeases, readSimpleQueues, withRouter, type SimpleQueue } from '@/lib/routeros/api'
 import { tenantClient } from '@/lib/supabase/tenant'
+import { raiseNetworkAlert } from '@/lib/olt/watch'
 
 /**
  * One pass over every router: read the queue counters, turn them into usage.
@@ -132,6 +133,47 @@ type StateRow = {
   last_rx: number
   last_tx: number
   resets: number
+  last_seen: string
+  last_drop_up: number | null
+  flood_hits: number
+  flood_alerted_at: string | null
+}
+
+/**
+ * A router that has been taken over and is flooding, rather than a customer
+ * who uploads a lot.
+ *
+ * Over the time since the last pass: the queue threw away at least 300 upload
+ * packets a second for going over the limit, and the customer downloaded less
+ * than 3% of what they sent. A real upload (a backup, a video call) is TCP and
+ * slows down when packets are dropped, and its acknowledgements come back as
+ * a few per cent of download; a flood does neither. Seen on WCN, 21 Dec 2026:
+ * 12,000+ dropped a second with download under 0.1% of upload.
+ */
+const FLOOD_DROPS_PER_SEC = 300
+const FLOOD_DOWN_SHARE = 0.03
+
+function looksLikeFlood(seconds: number, dropDelta: number, upBytes: number, downBytes: number): boolean {
+  if (seconds < 30 || dropDelta <= 0) return false
+  return dropDelta / seconds >= FLOOD_DROPS_PER_SEC && upBytes > 0 && downBytes < upBytes * FLOOD_DOWN_SHARE
+}
+
+async function raiseFlood(companyId: number, customerId: number, upMbps: number, dropsPerSec: number) {
+  const { data } = await tenantClient()
+    .from('customers')
+    .select('first_name, last_name, account_number')
+    .eq('id', customerId)
+    .maybeSingle()
+  const c = (data ?? {}) as { first_name?: string; last_name?: string; account_number?: string | number }
+  const who = [c.first_name, c.last_name].filter(Boolean).join(' ') || 'A customer'
+  await raiseNetworkAlert(
+    companyId,
+    customerId,
+    who + (c.account_number ? ' (account ' + c.account_number + ')' : '') +
+      ' looks like a hacked router: it is sending a flood of upload (about ' + upMbps.toFixed(1) +
+      ' Mbps, ' + Math.round(dropsPerSec).toLocaleString('en-US') + ' packets a second over their limit) with almost nothing coming back. ' +
+      'This slows everyone on the same link. Turn off their ONU or radio until the router is reset or replaced.'
+  )
 }
 
 async function statesFor(tunnelId: number): Promise<Map<string, StateRow>> {
@@ -140,7 +182,7 @@ async function statesFor(tunnelId: number): Promise<Map<string, StateRow>> {
   for (let from = 0; ; from += page) {
     const { data, error } = await tenantClient()
       .from('usage_state')
-      .select('id, target, customer_id, last_rx, last_tx, resets')
+      .select('id, target, customer_id, last_rx, last_tx, resets, last_seen, last_drop_up, flood_hits, flood_alerted_at')
       .eq('tunnel_id', tunnelId)
       .range(from, from + page - 1)
     if (error) throw new Error('Could not read the last readings: ' + error.message)
@@ -229,6 +271,20 @@ async function pollRouter(target: PollTarget, day: CompanyDay): Promise<RouterPo
         perCustomer.set(customerId, acc)
         result.bytesAdded += rx.value + tx.value
       }
+      // A hacked router flooding upload: two passes in a row, then the bell,
+      // at most once a day per queue.
+      const seconds = (Date.now() - new Date(before.last_seen).getTime()) / 1000
+      const drops = before.last_drop_up == null ? 0 : delta(queue.dropUp, before.last_drop_up).value
+      const flooding = !rx.reset && !tx.reset && looksLikeFlood(seconds, drops, tx.value, rx.value)
+      const hits = flooding ? before.flood_hits + 1 : 0
+      let alertedAt = before.flood_alerted_at
+      if (
+        flooding && hits >= 2 && customerId &&
+        (!alertedAt || Date.now() - new Date(alertedAt).getTime() > 86_400_000)
+      ) {
+        alertedAt = new Date().toISOString()
+        await raiseFlood(target.companyId, customerId, (tx.value * 8) / seconds / 1e6, drops / seconds).catch(() => undefined)
+      }
       stateWrites.push({
         company_id: target.companyId,
         tunnel_id: target.tunnelId,
@@ -238,6 +294,9 @@ async function pollRouter(target: PollTarget, day: CompanyDay): Promise<RouterPo
         last_tx: queue.tx,
         last_seen: new Date().toISOString(),
         resets: before.resets + (rx.reset || tx.reset ? 1 : 0),
+        last_drop_up: queue.dropUp,
+        flood_hits: hits,
+        flood_alerted_at: alertedAt,
       })
     } else {
       // FIRST SIGHT OF THIS QUEUE COUNTS NOTHING. The counter holds everything
@@ -253,6 +312,9 @@ async function pollRouter(target: PollTarget, day: CompanyDay): Promise<RouterPo
         last_tx: queue.tx,
         last_seen: new Date().toISOString(),
         resets: 0,
+        last_drop_up: queue.dropUp,
+        flood_hits: 0,
+        flood_alerted_at: null,
       })
     }
   }
