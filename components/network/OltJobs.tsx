@@ -218,7 +218,11 @@ function JobCard({ job, onClose }: { job: OltJobView; onClose?: () => void }) {
 
       {job.status === 'done' && job.kind === 'repair-settings' ? (
         <p className="mt-2 text-xs text-gray-300">
-          {n('repaired') ? n('repaired') + ' ONUs had their settings put back.' : 'Every ONU already had its settings. Nothing needed changing.'}
+          {n('repaired') === 1
+            ? '1 ONU had its settings put back.'
+            : n('repaired')
+              ? n('repaired') + ' ONUs had their settings put back.'
+              : 'Every ONU already had its settings. Nothing needed changing.'}
         </p>
       ) : null}
     </section>
@@ -590,7 +594,7 @@ export function OltTools({
 
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-800 bg-gray-900/40 p-4">
         <div>
-          <p className="text-sm font-semibold text-white">{last ? 'Settings backed up' : 'No backup yet'}</p>
+          <p className="text-sm font-semibold text-white">{backups == null ? 'Checking backups…' : last ? 'Settings backed up' : 'No backup yet'}</p>
           <p className="text-xs text-gray-400">
             {last ? 'Last backup ' + when(last.takenAt) + '. ' : ''}ISPMan backs up {oltName} every day and before every change below.
           </p>
