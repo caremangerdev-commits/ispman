@@ -279,7 +279,7 @@ export function OltDetail({
   const registered = pon.reduce((n, p) => n + (p.registered ?? 0), 0)
 
   return (
-    <div className="max-w-5xl space-y-5">
+    <div className="max-w-7xl space-y-5">
       <Link href="/dashboard/network/olts" className="text-xs text-blue-400 hover:underline">
         ← All OLTs
       </Link>
@@ -376,7 +376,7 @@ export function OltDetail({
         />
       </div>
 
-      <div ref={listRef} className="flex scroll-mt-4 flex-wrap gap-1 border-b border-gray-800" role="tablist">
+      <div ref={listRef} className="flex scroll-mt-4 flex-nowrap gap-1 overflow-x-auto whitespace-nowrap border-b border-gray-800" role="tablist">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -516,7 +516,6 @@ export function OltDetail({
         {tab === 'tools' ? (
           <OltTools
             oltId={olt.id}
-            oltName={olt.name}
             cards={toolCards}
             canManage={jobsHere}
             nudge={jobNudge}

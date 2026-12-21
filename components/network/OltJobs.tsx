@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState, useTransition } from 'react'
 import { createPortal } from 'react-dom'
+import { ArrowLeftRight, Cpu, Layers, Loader2, Repeat, Server, ShieldCheck, SlidersHorizontal, Wrench, type LucideIcon } from 'lucide-react'
 
 import {
-  backupOltNow, latestOltJob, listOltBackups, oltJobs, startCardPrepare, startCardSetup, startSettingsRepair,
+  backupOltNow, startCardPrepare, startCardSetup, startSettingsRepair,
   type OltBackupRow, type OltJobView,
 } from '@/app/actions/olt-jobs'
 import { cardTypeFor } from '@/lib/olt/zte-config'
@@ -12,6 +13,13 @@ import { Modal } from '@/components/settings/Modal'
 
 const btn = 'rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-60'
 const quiet = 'rounded-lg bg-gray-800 px-3 py-2 text-xs font-semibold text-gray-200 transition hover:bg-gray-700 disabled:opacity-60'
+
+/** Backups and jobs over plain GET, so they never wait behind a slow OLT read. */
+async function fetchJobs(oltId: number, latest = false): Promise<{ backups: OltBackupRow[] | null; jobs: OltJobView[] }> {
+  const res = await fetch('/api/olt-jobs/' + oltId + (latest ? '?only=latest' : ''), { cache: 'no-store' })
+  if (!res.ok) throw new Error('HTTP ' + res.status)
+  return res.json()
+}
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -71,7 +79,8 @@ export function OltJobBanner({ oltId, nudge }: { oltId: number; nudge: number })
   const [, tick] = useState(0)
 
   const load = useCallback(() => {
-    latestOltJob(oltId)
+    fetchJobs(oltId, true)
+      .then((r) => r.jobs[0] ?? null)
       .then((j) => {
         // Finished jobs older than a day stay out of the way.
         const old = j && j.status !== 'running' && j.finishedAt && Date.now() - new Date(j.finishedAt).getTime() > 86_400_000
@@ -418,7 +427,7 @@ function PrepareCardButton({ oltId, cards, onStarted }: { oltId: number; cards: 
   const card = gpon.find((c) => c.slot === slot)
   return (
     <>
-      <button type="button" className={btn} onClick={() => setOpen(true)} disabled={!gpon.length}>
+      <button type="button" className={big} onClick={() => setOpen(true)} disabled={!gpon.length}>
         Prepare card replacement
       </button>
       {open
@@ -488,7 +497,7 @@ function AlreadyReplaced({ onRefresh }: { onRefresh?: () => void }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" className={quiet} onClick={() => setOpen(true)}>
+      <button type="button" className={bigQuiet} onClick={() => setOpen(true)}>
         Already replaced the card?
       </button>
       {open
@@ -526,26 +535,41 @@ function AlreadyReplaced({ onRefresh }: { onRefresh?: () => void }) {
   )
 }
 
-const SOON: { title: string; text: string }[] = [
-  { title: 'Replace a customer’s ONU', text: 'Swap in a new ONU and keep the customer’s speed and settings.' },
-  { title: 'Move ONUs', text: 'Move customers to another port or OLT.' },
-  { title: 'Move a PON port', text: 'Move every customer on a port at once.' },
-  { title: 'Port actions', text: 'Restart every ONU on a port, or change their speed or VLAN.' },
-  { title: 'Set up a new OLT', text: 'Get a new OLT ready for customers.' },
+const SOON: { title: string; text: string; icon: LucideIcon }[] = [
+  { title: 'Replace a customer’s ONU', text: 'Swap in a new ONU and keep the customer’s speed and settings.', icon: Repeat },
+  { title: 'Move ONUs', text: 'Move customers to another port or OLT.', icon: ArrowLeftRight },
+  { title: 'Move a PON port', text: 'Move every customer on a port at once.', icon: Layers },
+  { title: 'Port actions', text: 'Restart every ONU on a port, or change their speed or VLAN.', icon: SlidersHorizontal },
+  { title: 'Set up a new OLT', text: 'Get a new OLT ready for customers.', icon: Server },
 ]
+
+function IconBox({ icon: Icon, muted }: { icon: LucideIcon; muted?: boolean }) {
+  return (
+    <span
+      className={
+        'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ' +
+        (muted ? 'bg-gray-800/60 text-gray-500' : 'bg-blue-900 text-blue-300')
+      }
+      aria-hidden="true"
+    >
+      <Icon className="h-5 w-5" />
+    </span>
+  )
+}
+
+const big = 'inline-flex h-10 items-center rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:opacity-60'
+const bigQuiet = 'inline-flex h-10 items-center rounded-lg border border-gray-700 bg-gray-900 px-4 text-sm font-semibold text-gray-200 transition hover:bg-gray-800 disabled:opacity-60'
 
 /** The Tools tab: everything ISPMan can do to this OLT, shown whether or not it is needed today. */
 export function OltTools({
-  oltId, oltName, cards, canManage, nudge, onStarted, onBackups, onRefresh,
+  oltId, cards, canManage, nudge, onStarted, onBackups,
 }: {
   oltId: number
-  oltName: string
   cards: ToolCard[]
   canManage: boolean
   nudge: number
   onStarted: () => void
   onBackups: () => void
-  onRefresh?: () => void
 }) {
   const [backups, setBackups] = useState<OltBackupRow[] | null>(null)
   const [jobs, setJobs] = useState<OltJobView[] | null>(null)
@@ -553,8 +577,15 @@ export function OltTools({
   const [pending, start] = useTransition()
 
   const load = useCallback(() => {
-    listOltBackups(oltId).then(setBackups).catch(() => setBackups([]))
-    oltJobs(oltId, 10).then(setJobs).catch(() => setJobs([]))
+    fetchJobs(oltId)
+      .then((r) => {
+        setBackups(r.backups ?? [])
+        setJobs(r.jobs)
+      })
+      .catch(() => {
+        setBackups([])
+        setJobs([])
+      })
   }, [oltId])
   useEffect(() => {
     load()
@@ -569,15 +600,20 @@ export function OltTools({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-semibold text-white">OLT tools</h2>
+        <p className="mt-1 text-sm text-gray-400">Replace cards, repair ONUs and keep this OLT backed up.</p>
+      </div>
+
       {wrong.map((c) => (
-        <section key={c.slot} className="rounded-xl border border-amber-700/60 bg-amber-950/30 p-4">
-          <p className="text-sm font-semibold text-amber-100">Slot {c.slot} has a new card that is not set up yet</p>
-          <p className="mt-1 text-xs text-amber-200/80">
+        <section key={c.slot} className="rounded-xl border border-amber-900 bg-amber-950 p-5">
+          <p className="text-base font-semibold text-amber-100">Slot {c.slot} has a new card that is not set up yet</p>
+          <p className="mt-1 text-sm text-amber-200">
             The slot is set up for a {c.configured} but a {c.actual} is in it. Customers on this card have no internet until it is set up.
           </p>
           {canManage ? (
-            <div className="mt-3">
+            <div className="mt-4">
               <CardSetupButton
                 oltId={oltId}
                 slot={c.slot}
@@ -592,19 +628,39 @@ export function OltTools({
         </section>
       ))}
 
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-800 bg-gray-900/40 p-4">
-        <div>
-          <p className="text-sm font-semibold text-white">{backups == null ? 'Checking backups…' : last ? 'Settings backed up' : 'No backup yet'}</p>
-          <p className="text-xs text-gray-400">
-            {last ? 'Last backup ' + when(last.takenAt) + '. ' : ''}ISPMan backs up {oltName} every day and before every change below.
-          </p>
-          {error ? <p className="text-xs text-red-300">{error}</p> : null}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900 p-5">
+        <div className="flex min-w-0 items-center gap-4">
+          <span
+            className={
+              'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ' +
+              (backups == null ? 'bg-gray-800/60 text-gray-500' : last ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-950 text-amber-300')
+            }
+            aria-hidden="true"
+          >
+            {backups == null ? <Loader2 className="h-5 w-5 animate-spin" /> : <ShieldCheck className="h-5 w-5" />}
+          </span>
+          <div className="min-w-0">
+            <p className="text-base font-semibold text-white">
+              {backups == null ? 'Checking backups' : last ? 'Automatic backups on' : 'No backup yet'}
+            </p>
+            <p className="text-sm text-gray-400">
+              {backups == null
+                ? 'One moment.'
+                : last
+                  ? 'Last backup ' + when(last.takenAt) + '. Backed up every day and before every change.'
+                  : 'The first one is taken within a day, or press Back up now.'}
+            </p>
+            {error ? <p className="text-sm text-red-300">{error}</p> : null}
+          </div>
         </div>
         <div className="flex gap-2">
+          <button type="button" className={bigQuiet} onClick={onBackups}>
+            View backups
+          </button>
           {canManage ? (
             <button
               type="button"
-              className={quiet}
+              className={bigQuiet}
               disabled={pending}
               onClick={() =>
                 start(async () => {
@@ -618,54 +674,66 @@ export function OltTools({
               {pending ? 'Backing up…' : 'Back up now'}
             </button>
           ) : null}
-          <button type="button" className={quiet} onClick={onBackups}>
-            View backups
-          </button>
         </div>
       </section>
 
-      <section className="rounded-xl border border-blue-900/60 bg-blue-950/20 p-4">
-        <p className="text-base font-semibold text-white">Replacing a card?</p>
-        <p className="mt-1 max-w-2xl text-sm text-gray-300">
-          Swap a card for a new or bigger one. ISPMan puts every customer back on it with their speed, and tells you who is back
-          online. No technician needed for the setup.
-        </p>
-        {canManage ? (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <PrepareCardButton oltId={oltId} cards={cards} onStarted={started} />
-            {wrong.length === 0 ? <AlreadyReplaced onRefresh={onRefresh} /> : null}
+      <section className="rounded-xl border border-blue-900 bg-blue-950 p-6">
+        <div className="flex items-start gap-4">
+          <IconBox icon={Cpu} />
+          <div className="min-w-0">
+            <h3 className="text-xl font-semibold text-white">Replacing a card?</h3>
+            <p className="mt-0.5 text-sm font-medium text-blue-300">Card replacement with every customer put back</p>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-400">
+              Replace or upgrade a GPON card. ISPMan puts every customer back on it with their speed and settings, and shows
+              who is back online.
+            </p>
+            {canManage ? (
+              <div className="mt-4 flex flex-wrap gap-2">
+                <PrepareCardButton oltId={oltId} cards={cards} onStarted={started} />
+                {wrong.length === 0 ? <AlreadyReplaced /> : null}
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-gray-500">Ask an admin to run this.</p>
+            )}
           </div>
-        ) : (
-          <p className="mt-2 text-xs text-gray-500">Ask an admin to run this.</p>
-        )}
+        </div>
       </section>
 
       <section>
-        <h3 className="mb-2 text-sm font-semibold text-gray-200">Maintenance and repair</h3>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="flex flex-col justify-between gap-3 rounded-xl border border-gray-800 bg-gray-900/40 p-4">
-            <div>
-              <p className="text-sm font-medium text-white">Repair ONU settings</p>
-              <p className="mt-0.5 text-xs text-gray-400">Find ONUs that show online but pass no traffic, and fix them.</p>
+        <h3 className="mb-3 text-lg font-semibold text-white">Maintenance and repair</h3>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="flex min-h-[170px] flex-col justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900 p-5">
+            <div className="flex items-start gap-3">
+              <IconBox icon={Wrench} />
+              <div>
+                <p className="text-base font-semibold text-white">Repair ONU settings</p>
+                <p className="mt-1 text-sm text-gray-400">Find ONUs that show online but whose customer has no internet, and fix them.</p>
+              </div>
             </div>
             {canManage ? (
-              <RepairSettingsButton oltId={oltId} slot={null} slots={gponSlots} label="Open" onStarted={started} className={quiet + ' self-start'} />
+              <RepairSettingsButton oltId={oltId} slot={null} slots={gponSlots} label="Open tool" onStarted={started} className={bigQuiet + ' self-start'} />
             ) : null}
           </div>
+        </div>
+      </section>
+
+      <section>
+        <h3 className="mb-3 text-sm font-semibold text-gray-400">Coming soon</h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {SOON.map((t) => (
-            <div key={t.title} className="flex flex-col justify-between gap-3 rounded-xl border border-gray-800/70 p-4">
+            <div key={t.title} className="flex items-start gap-3 rounded-xl bg-gray-800/30 p-4">
+              <IconBox icon={t.icon} muted />
               <div>
-                <p className="text-sm font-medium text-gray-300">{t.title}</p>
+                <p className="text-sm font-semibold text-gray-300">{t.title}</p>
                 <p className="mt-0.5 text-xs text-gray-500">{t.text}</p>
               </div>
-              <span className="self-start rounded-full bg-gray-800 px-2 py-0.5 text-[11px] text-gray-400">Coming soon</span>
             </div>
           ))}
         </div>
       </section>
 
       <section>
-        <h3 className="mb-2 text-sm font-semibold text-gray-200">History</h3>
+        <h3 className="mb-3 text-lg font-semibold text-white">History</h3>
         {jobs == null ? <p className="text-sm text-gray-400">Loading…</p> : null}
         {jobs && jobs.length === 0 ? <p className="text-sm text-gray-400">Nothing has been run on this OLT yet.</p> : null}
         {jobs && jobs.length ? (
@@ -689,7 +757,9 @@ export function OltBackups({ oltId, canManage }: { oltId: number; canManage: boo
   const [pending, start] = useTransition()
 
   const load = useCallback(() => {
-    listOltBackups(oltId).then(setRows).catch(() => setRows([]))
+    fetchJobs(oltId)
+      .then((r) => setRows(r.backups ?? []))
+      .catch(() => setRows([]))
   }, [oltId])
   useEffect(() => {
     load()
