@@ -8,7 +8,7 @@ import { OutagePanel } from '@/components/network/OutagePanel'
 import { OltPlanSpeeds } from '@/components/network/OltPlanSpeeds'
 import { SplitterPanel } from '@/components/network/SplitterPanel'
 import { OltFrontPanel } from '@/components/network/OltFrontPanel'
-import { CardSetupButton, OltBackups, OltJobBanner, RepairSettingsButton } from '@/components/network/OltJobs'
+import { CardSetupButton, OltBackups, OltJobBanner, OltTools, RepairSettingsButton, mismatched, type ToolCard } from '@/components/network/OltJobs'
 import { cardTypeFor } from '@/lib/olt/zte-config'
 import { OltSettings } from '@/components/network/OltSettings'
 import { NewOnusPanel, OnuInsidePanel } from '@/components/network/OltSettingsExtra'
@@ -30,7 +30,7 @@ import type { Olt } from '@/lib/data/olts'
  * shown as of then.
  */
 
-type Tab = 'details' | 'authorised' | 'pending' | 'offline' | 'cards' | 'pon' | 'splitters' | 'uplinks' | 'vlans' | 'outages' | 'settings' | 'speeds' | 'backups'
+type Tab = 'details' | 'authorised' | 'pending' | 'offline' | 'cards' | 'pon' | 'splitters' | 'uplinks' | 'vlans' | 'outages' | 'settings' | 'speeds' | 'backups' | 'tools'
 
 const ONU_TABS: Tab[] = ['authorised', 'pending', 'offline']
 
@@ -203,12 +203,23 @@ export function OltDetail({
   const uplinks = info?.uplinks ?? []
   const vlans = info?.vlans ?? []
   const speeds = info?.speedProfiles ?? []
+  // Cards as OLT tools sees them, with how many ONUs each holds.
+  const toolCards: ToolCard[] = cards.map((c) => ({
+    slot: c.slot,
+    configured: c.configured,
+    actual: c.actual ?? null,
+    ports: c.ports ?? null,
+    status: c.status,
+    onus: pon.filter((p) => p.name.startsWith('gpon-olt_1/' + c.slot + '/')).reduce((n, p) => n + (p.registered ?? 0), 0) || null,
+  }))
+  const newCard = jobsHere ? mismatched(toolCards) : []
 
   // Only what this make of OLT can show. A ZTE that has simply not been read
   // yet still gets its tabs; a GCOM never gets a Cards tab.
   const has = oltFeatures(olt.brand)
   const tabs = ([
     { id: 'details', label: 'OLT details' },
+    olt.brand === 'zte' ? { id: 'tools', label: 'Tools' } : null,
     { id: 'authorised', label: 'Authorized' },
     has.authorise ? { id: 'pending', label: 'Unauthorized' } : null,
     has.cards ? { id: 'cards', label: 'Cards', count: cards.length } : null,
@@ -286,12 +297,38 @@ export function OltDetail({
           </p>
         </div>
         </div>
-        {canManage ? <Refresh id={olt.id} /> : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {olt.brand === 'zte' ? (
+            <button
+              type="button"
+              onClick={() => setTab('tools')}
+              className="rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-semibold text-gray-100 hover:bg-gray-700"
+            >
+              OLT tools
+            </button>
+          ) : null}
+          {canManage ? <Refresh id={olt.id} /> : null}
+        </div>
       </div>
 
       {olt.ok === false && olt.error ? (
         <p className="rounded-lg bg-red-950/30 px-3 py-2 text-xs text-red-300">{olt.error}</p>
       ) : null}
+
+      {newCard.map((c) => (
+        <div key={c.slot} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-700/60 bg-amber-950/30 px-4 py-3">
+          <p className="text-sm text-amber-100">
+            Slot {c.slot} has a new card that is not set up yet. Customers on it have no internet until it is.
+          </p>
+          <button
+            type="button"
+            onClick={() => setTab('tools')}
+            className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-500"
+          >
+            Set up the replaced card
+          </button>
+        </div>
+      ))}
 
       {olt.brand === 'zte' ? <OltJobBanner oltId={olt.id} nudge={jobNudge} /> : null}
 
@@ -446,6 +483,7 @@ export function OltDetail({
                               from={c.configured}
                               to={cardTypeFor(c.actual)}
                               ports={c.ports ?? null}
+                              onus={toolCards.find((t) => t.slot === c.slot)?.onus ?? null}
                               onStarted={() => setJobNudge((n) => n + 1)}
                             />
                           ) : c.actual && /^GT/i.test(c.actual) && cardFine(c.status) ? (
@@ -475,6 +513,17 @@ export function OltDetail({
 
         {tab === 'outages' ? <OutagePanel oltId={olt.id} canManage={canManage} /> : null}
         {tab === 'backups' ? <OltBackups oltId={olt.id} canManage={canManage} /> : null}
+        {tab === 'tools' ? (
+          <OltTools
+            oltId={olt.id}
+            oltName={olt.name}
+            cards={toolCards}
+            canManage={jobsHere}
+            nudge={jobNudge}
+            onStarted={() => setJobNudge((n) => n + 1)}
+            onBackups={() => setTab('backups')}
+          />
+        ) : null}
         {tab === 'splitters' ? <SplitterPanel oltId={olt.id} ports={pon.map((p) => p.name)} /> : null}
         {tab === 'settings' ? (
           <OltSettings

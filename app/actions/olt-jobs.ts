@@ -22,6 +22,7 @@ export type OltJobView = {
   startedAt: string
   finishedAt: string | null
   startedBy: string | null
+  params: Record<string, unknown> | null
 }
 
 async function manager() {
@@ -59,18 +60,26 @@ export async function backupOltNow(oltId: number): Promise<{ ok: true } | { ok: 
   return { ok: true }
 }
 
+const JOB_COLS = 'id, kind, status, step, done, total, error, result, params, backup_id, started_at, finished_at, started_by'
+
 export async function latestOltJob(oltId: number): Promise<OltJobView | null> {
+  return (await oltJobs(oltId, 1))[0] ?? null
+}
+
+/** The OLT's jobs, newest first: the maintenance history. */
+export async function oltJobs(oltId: number, limit = 15): Promise<OltJobView[]> {
   const session = await getSession()
   const { data } = await tenantClient()
     .from('olt_jobs')
-    .select('id, kind, status, step, done, total, error, result, backup_id, started_at, finished_at, started_by')
+    .select(JOB_COLS)
     .eq('company_id', session.company.id)
     .eq('olt_id', Number(oltId))
     .order('started_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  const r = data as Record<string, unknown> | null
-  if (!r) return null
+    .limit(Math.min(50, limit))
+  return ((data ?? []) as Record<string, unknown>[]).map(view)
+}
+
+function view(r: Record<string, unknown>): OltJobView {
   return {
     id: Number(r.id),
     kind: String(r.kind),
@@ -84,6 +93,7 @@ export async function latestOltJob(oltId: number): Promise<OltJobView | null> {
     startedAt: String(r.started_at),
     finishedAt: (r.finished_at as string | null) ?? null,
     startedBy: (r.started_by as string | null) ?? null,
+    params: (r.params as Record<string, unknown> | null) ?? null,
   }
 }
 
@@ -100,4 +110,10 @@ export async function startSettingsRepair(oltId: number, slot: number | null, po
   if (slot != null) params.slot = Number(slot)
   if (port != null) params.port = Number(port)
   return startJob(session.company.id, Number(oltId), 'repair-settings', params, session.profile.email)
+}
+
+export async function startCardPrepare(oltId: number, slot: number) {
+  const session = await manager()
+  if (!session) return { ok: false as const, error: 'You do not have permission to change this OLT.' }
+  return startJob(session.company.id, Number(oltId), 'card-prepare', { slot: Number(slot) }, session.profile.email)
 }

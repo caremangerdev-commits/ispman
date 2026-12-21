@@ -20,7 +20,7 @@ import { tenantClient } from '@/lib/supabase/tenant'
  * a job running on after the page has gone does not have.
  */
 
-export type JobKind = 'card-replace' | 'repair-settings'
+export type JobKind = 'card-replace' | 'card-prepare' | 'repair-settings'
 
 type Reach = { target: CliTarget; login: OltLogin; name: string }
 
@@ -123,6 +123,41 @@ export async function backupOlt(companyId: number, oltId: number, reason: string
   return storeBackup(companyId, oltId, config, reason, by)
 }
 
+/** Heads the per-ONU settings ISPMan adds to a backup taken before a card job. */
+const ONU_MARK = '! ISPMan: ONU settings read one by one'
+
+function withOnuSettings(config: string, settings: Map<string, string[]>, why: string): string {
+  const extra = [...settings.entries()]
+    .map(([k, lines]) => 'pon-onu-mng gpon-onu_1/' + k + '\n' + lines.map((l) => '  ' + l).join('\n') + '\n!')
+    .join('\n')
+  return config + '\n\n' + ONU_MARK + ' ' + why + '\n' + extra + '\n'
+}
+
+/**
+ * The per-ONU settings saved by the latest "Prepare card replacement" (or an
+ * earlier card setup) for this slot, within 60 days. Used when the OLT can no
+ * longer show an ONU's settings once its card has been pulled.
+ */
+async function preparedSettings(oltId: number, slot: number): Promise<Map<string, string[]>> {
+  const { data } = await tenantClient()
+    .from('olt_backups')
+    .select('config')
+    .eq('olt_id', oltId)
+    .in('reason', ['before card replacement (slot ' + slot + ')', 'before card setup (slot ' + slot + ')'])
+    .gte('taken_at', new Date(Date.now() - 60 * 86_400_000).toISOString())
+    .order('taken_at', { ascending: false })
+    .limit(1)
+  const config = ((data ?? []) as { config: string }[])[0]?.config ?? ''
+  const at = config.indexOf(ONU_MARK)
+  const out = new Map<string, string[]>()
+  if (at < 0) return out
+  for (const b of parseConfig(config.slice(at))) {
+    const m = /^pon-onu-mng gpon-onu_1\/(\d+\/\d+:\d+)$/.exec(b.header)
+    if (m && b.lines.length && Number(m[1].split('/')[0]) === slot) out.set(m[1], b.lines)
+  }
+  return out
+}
+
 /* ------------------------------------------------------------------ jobs -- */
 
 const running = new Set<number>()
@@ -211,10 +246,18 @@ async function cardReplace(jobId: number, companyId: number, oltId: number, slot
     // with the backup so nothing depends on the printout having them.
     await update(jobId, { step: 'Reading the settings of ' + onus.size + ' ONUs', done: 0, total: onus.size })
     const settings = await readOnuSettings(s, [...onus.keys()], (done) => update(jobId, { done }))
-    const extra = [...settings.entries()].map(([k, lines]) => 'pon-onu-mng gpon-onu_1/' + k + '\n' + lines.map((l) => '  ' + l).join('\n') + '\n!').join('\n')
+    // Anything the OLT can no longer show, from a "Prepare card replacement".
+    let fromPrepared = 0
+    if (settings.size < onus.size) {
+      for (const [k, lines] of await preparedSettings(oltId, slot)) {
+        if (onus.has(k) && !settings.has(k)) {
+          settings.set(k, lines)
+          fromPrepared += 1
+        }
+      }
+    }
     const backupId = await storeBackup(
-      companyId, oltId,
-      config + '\n\n! ISPMan: ONU settings read one by one before the card setup\n' + extra + '\n',
+      companyId, oltId, withOnuSettings(config, settings, 'before the card setup'),
       'before card setup (slot ' + slot + ')', by
     )
     const restore = [
@@ -263,7 +306,20 @@ async function cardReplace(jobId: number, companyId: number, oltId: number, slot
     await new Promise((res) => setTimeout(res, 30_000))
     const ports = [...new Set([...onus.keys()].map((k) => k.split(':')[0]))]
     const state = await onlineOn(s, ports)
+    // How many were online when the swap was prepared, if it was.
+    const { data: prep } = await tenantClient()
+      .from('olt_jobs')
+      .select('result')
+      .eq('olt_id', oltId)
+      .eq('kind', 'card-prepare')
+      .eq('status', 'done')
+      .gte('started_at', new Date(Date.now() - 14 * 86_400_000).toISOString())
+      .order('started_at', { ascending: false })
+      .limit(1)
+    const pr = ((prep ?? []) as { result: { slot?: number; online?: number } | null }[])[0]?.result
     const result = {
+      onlineBefore: pr && pr.slot === slot && typeof pr.online === 'number' ? pr.online : null,
+      fromPrepared,
       slot,
       card: want,
       ports: now?.ports ?? null,
@@ -274,6 +330,35 @@ async function cardReplace(jobId: number, companyId: number, oltId: number, slot
       skipped: refused.length,
       skippedSample: refused.slice(0, 20),
     }
+    await update(jobId, { status: 'done', step: 'Finished', result, finished_at: new Date().toISOString() })
+  })
+}
+
+/**
+ * Before a planned card swap: back up the OLT with every ONU's own settings on
+ * that card, and count who is online, so the setup afterwards can put back
+ * ONUs the OLT can no longer show and say how many came back. Changes nothing.
+ */
+async function cardPrepare(jobId: number, companyId: number, oltId: number, slot: number, by: string | null) {
+  const r = await reach(companyId, oltId)
+  if ('error' in r) throw new Error(r.error)
+  await withSession(r, async (s) => {
+    await update(jobId, { step: 'Checking the card' })
+    const card = parseCards(await run(s, 'show card')).find((c) => c.slot === slot)
+    if (!card) throw new Error('There is no card in slot ' + slot + '.')
+    await update(jobId, { step: 'Backing up the OLT' })
+    const config = await readConfig(s)
+    const onus = onusOn(parseConfig(config), slot)
+    await update(jobId, { step: 'Reading the settings of ' + onus.size + ' ONUs', done: 0, total: onus.size })
+    const settings = await readOnuSettings(s, [...onus.keys()], (done) => update(jobId, { done }))
+    const backupId = await storeBackup(
+      companyId, oltId, withOnuSettings(config, settings, 'to prepare a card replacement'),
+      'before card replacement (slot ' + slot + ')', by
+    )
+    await update(jobId, { backup_id: backupId, step: 'Counting who is online' })
+    const ports = [...new Set([...onus.keys()].map((k) => k.split(':')[0]))]
+    const state = await onlineOn(s, ports)
+    const result = { slot, card: card.configured, ports: card.ports ?? null, onus: onus.size, saved: settings.size, online: state.working }
     await update(jobId, { status: 'done', step: 'Finished', result, finished_at: new Date().toISOString() })
   })
 }
@@ -336,7 +421,9 @@ export async function startJob(
   const work =
     kind === 'card-replace'
       ? cardReplace(id, companyId, oltId, Number(params.slot), by)
-      : repairSettings(id, companyId, oltId, params.slot ?? null, params.port ?? null, by)
+      : kind === 'card-prepare'
+        ? cardPrepare(id, companyId, oltId, Number(params.slot), by)
+        : repairSettings(id, companyId, oltId, params.slot ?? null, params.port ?? null, by)
   work
     .catch(async (err) => {
       await update(id, { status: 'failed', error: (err as Error).message, finished_at: new Date().toISOString() })
