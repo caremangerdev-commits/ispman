@@ -1229,12 +1229,14 @@ export const zte: OltDriver = {
       // THE THREE NUMBERS AT THE TOP OF THE OLT PAGE. Authorised is every ONU
       // registered on a port; offline is the ones among them not in service;
       // unauthorised is the ones plugged in and waiting to be let on.
-      const states = countStates(await run(session, 'show gpon onu state'))
+      // Every ONU on the OLT in one list: a C320 with 700+ ONUs takes far
+      // longer than the usual wait to print it.
+      const states = countStates(await run(session, 'show gpon onu state', 120_000))
       const registered = ponPorts.reduce((n, p) => n + (p.registered ?? 0), 0)
       const onus = {
         authorised: Math.max(registered, states.total),
         offline: states.offline,
-        unauthorised: countUnauthorised(await run(session, 'show gpon onu uncfg')),
+        unauthorised: countUnauthorised(await run(session, 'show gpon onu uncfg', 60_000)),
       }
 
       const vlanIds = parseVlanList(await run(session, 'show vlan summary'))
