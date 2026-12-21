@@ -6,7 +6,7 @@ import { oltForwardPort } from '@/lib/olt/forward'
 import { TelnetSession, CliError, type CliTarget } from '@/lib/olt/telnet'
 import type { OltLogin } from '@/lib/olt/types'
 import { login, parseCards, run, PROMPT } from '@/lib/olt/zte'
-import { cardTypeFor, onusOn, onusWithoutSettings, onuTemplate, parseConfig, slotRestore } from '@/lib/olt/zte-config'
+import { cardTypeFor, onusOn, onuTemplate, parseConfig, slotRestore } from '@/lib/olt/zte-config'
 import { tenantClient } from '@/lib/supabase/tenant'
 
 /**
@@ -64,6 +64,35 @@ async function readConfig(s: TelnetSession): Promise<string> {
   const text = raw.replace(/\r/g, '').split('\n').slice(1, -1).join('\n')
   if (!/\nend\s*$/.test(text)) throw new Error('The configuration came back incomplete. Nothing was changed.')
   return text
+}
+
+/**
+ * Each ONU's own settings, asked one ONU at a time.
+ *
+ * The full configuration printout cannot be trusted for these: on a real C320
+ * it left out the ONU-side settings of about a fifth of its ONUs while the
+ * ONUs still had them (`show onu running config` showed them). Missed there,
+ * they are lost when a card is set up again. Asking each ONU is slower — about
+ * a third of a second each — but complete.
+ */
+async function readOnuSettings(
+  s: TelnetSession,
+  keys: string[],
+  onProgress?: (done: number) => Promise<void>
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>()
+  let i = 0
+  for (const k of keys) {
+    const text = await run(s, 'show onu running config gpon-onu_1/' + k, 30_000)
+    if (!/%Error|%Code/.test(text)) {
+      const blocks = parseConfig(text).filter((b) => b.header === 'pon-onu-mng gpon-onu_1/' + k)
+      const lines = blocks.flatMap((b) => b.lines)
+      if (lines.length) out.set(k, lines)
+    }
+    i += 1
+    if (onProgress && i % 20 === 0) await onProgress(i)
+  }
+  return out
 }
 
 async function storeBackup(companyId: number, oltId: number, config: string, reason: string, by: string | null) {
@@ -175,11 +204,24 @@ async function cardReplace(jobId: number, companyId: number, oltId: number, slot
 
     await update(jobId, { step: 'Backing up the OLT' })
     const config = await readConfig(s)
-    const backupId = await storeBackup(companyId, oltId, config, 'before card setup (slot ' + slot + ')', by)
     const blocks = parseConfig(config)
-    const restore = slotRestore(blocks, slot)
     const onus = onusOn(blocks, slot)
-    await update(jobId, { backup_id: backupId, total: restore.length, step: 'Removing the old card setting' })
+
+    // Every ONU's own settings, asked one by one (see readOnuSettings), kept
+    // with the backup so nothing depends on the printout having them.
+    await update(jobId, { step: 'Reading the settings of ' + onus.size + ' ONUs', done: 0, total: onus.size })
+    const settings = await readOnuSettings(s, [...onus.keys()], (done) => update(jobId, { done }))
+    const extra = [...settings.entries()].map(([k, lines]) => 'pon-onu-mng gpon-onu_1/' + k + '\n' + lines.map((l) => '  ' + l).join('\n') + '\n!').join('\n')
+    const backupId = await storeBackup(
+      companyId, oltId,
+      config + '\n\n! ISPMan: ONU settings read one by one before the card setup\n' + extra + '\n',
+      'before card setup (slot ' + slot + ')', by
+    )
+    const restore = [
+      ...slotRestore(blocks.filter((b) => !b.header.startsWith('pon-onu-mng ')), slot),
+      ...[...settings.entries()].flatMap(([k, lines]) => ['pon-onu-mng gpon-onu_1/' + k, ...lines, 'exit']),
+    ]
+    await update(jobId, { backup_id: backupId, done: 0, total: restore.length, step: 'Removing the old card setting' })
 
     await deleteCard(s, slot)
 
@@ -204,9 +246,10 @@ async function cardReplace(jobId: number, companyId: number, oltId: number, slot
     const refused = await script(s, restore, (done) => update(jobId, { done }))
 
     // ONUs that came back with no ONU-side settings get the OLT's common set.
-    const after = parseConfig(await readConfig(s))
-    const missing = onusWithoutSettings(after, slot)
-    const tpl = onuTemplate(after)
+    await update(jobId, { step: 'Checking every ONU has its settings', done: 0, total: onus.size })
+    const now2 = await readOnuSettings(s, [...onus.keys()], (done) => update(jobId, { done }))
+    const missing = [...onus.keys()].filter((k) => !now2.has(k))
+    const tpl = onuTemplate(blocks)
     let repaired = 0
     if (missing.length && tpl && tpl.share >= 0.8) {
       await update(jobId, { step: 'Putting back settings for ' + missing.length + ' ONUs', done: 0, total: missing.length * (tpl.lines.length + 2) })
@@ -248,7 +291,10 @@ async function repairSettings(jobId: number, companyId: number, oltId: number, s
     if (!tpl || tpl.share < 0.8) {
       throw new Error('The ONUs on this OLT do not share one set of settings, so ISPMan will not guess. Nothing was changed.')
     }
-    const missing = onusWithoutSettings(blocks, slot ?? undefined, port ?? undefined)
+    const scope = [...onusOn(blocks, slot ?? undefined).keys()].filter((k) => port == null || k.split(':')[0] === slot + '/' + port)
+    await update(jobId, { step: 'Checking ' + scope.length + ' ONUs for their settings', done: 0, total: scope.length })
+    const have = await readOnuSettings(s, scope, (done) => update(jobId, { done }))
+    const missing = scope.filter((k) => !have.has(k))
     if (missing.length === 0) {
       await update(jobId, { status: 'done', step: 'Finished', backup_id: backupId, result: { repaired: 0, skipped: 0 }, finished_at: new Date().toISOString() })
       return
