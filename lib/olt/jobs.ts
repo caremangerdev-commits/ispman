@@ -1,6 +1,5 @@
 import 'server-only'
 
-import { logEvent } from '@/lib/audit'
 import { oltWithLogin, listOlts } from '@/lib/data/olts'
 import { routerLoginFor } from '@/lib/data/router-logins'
 import { oltForwardPort } from '@/lib/olt/forward'
@@ -16,7 +15,9 @@ import { tenantClient } from '@/lib/supabase/tenant'
  *
  * One job per OLT at a time. Progress goes to olt_jobs as it runs, so the page
  * can show it and the work carries on if the page is closed. Every job that
- * changes anything takes a backup first.
+ * changes anything takes a backup first. The olt_jobs row is the record of
+ * who ran it and what it did; the audit log needs a signed-in request, which
+ * a job running on after the page has gone does not have.
  */
 
 export type JobKind = 'card-replace' | 'repair-settings'
@@ -49,9 +50,20 @@ async function withSession<T>(r: Reach, fn: (s: TelnetSession) => Promise<T>): P
   }
 }
 
-/** The whole running configuration. A full OLT takes a while to print it. */
+/**
+ * The whole running configuration. A full OLT takes a while to print it.
+ *
+ * Read to its last line, `end`, then the prompt. Waiting for the prompt alone
+ * is not safe here: a line inside the configuration can end in > or # (a
+ * description, say) and look like it, and a backup cut short there loses
+ * every ONU after it. Seen on a real C320, 21 Dec 2026.
+ */
 async function readConfig(s: TelnetSession): Promise<string> {
-  return run(s, 'show running-config', 180_000)
+  s.send('show running-config')
+  const raw = await s.until(/(?:^|\n)end[ \t]*\r?\n[^\r\n]{1,60}[#>] ?$/, 'reading the configuration', 240_000)
+  const text = raw.replace(/\r/g, '').split('\n').slice(1, -1).join('\n')
+  if (!/\nend\s*$/.test(text)) throw new Error('The configuration came back incomplete. Nothing was changed.')
+  return text
 }
 
 async function storeBackup(companyId: number, oltId: number, config: string, reason: string, by: string | null) {
@@ -220,11 +232,6 @@ async function cardReplace(jobId: number, companyId: number, oltId: number, slot
       skippedSample: refused.slice(0, 20),
     }
     await update(jobId, { status: 'done', step: 'Finished', result, finished_at: new Date().toISOString() })
-    await logEvent({
-      type: 'olt_card_setup',
-      tag: '[olt]',
-      details: r.name + ' slot ' + slot + ' set up as ' + want + ': ' + onus.size + ' ONUs put back, ' + state.working + ' online | by=' + (by ?? 'ISPMan'),
-    })
   })
 }
 
@@ -251,7 +258,6 @@ async function repairSettings(jobId: number, companyId: number, oltId: number, s
     const refused = await script(s, cmds, (done) => update(jobId, { done }))
     const result = { repaired: missing.length, skipped: refused.length, skippedSample: refused.slice(0, 20), onus: missing }
     await update(jobId, { status: 'done', step: 'Finished', result, finished_at: new Date().toISOString() })
-    await logEvent({ type: 'olt_settings_repair', tag: '[olt]', details: r.name + ': settings put back on ' + missing.length + ' ONUs | by=' + (by ?? 'ISPMan') })
   })
 }
 
