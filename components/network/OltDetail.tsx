@@ -397,7 +397,7 @@ export function OltDetail({
         ))}
       </div>
 
-      <div className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-2">
+      <div className={tab === 'tools' ? 'pt-2' : 'rounded-xl border border-gray-800 bg-gray-900 px-4 py-2'}>
         {tab === 'details' ? (
           <dl>
             <Field label="Name" value={olt.name} />

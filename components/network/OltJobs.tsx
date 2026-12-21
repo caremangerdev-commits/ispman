@@ -118,10 +118,10 @@ function JobCard({ job, onClose }: { job: OltJobView; onClose?: () => void }) {
       className={
         'rounded-xl border px-4 py-3 ' +
         (job.status === 'failed'
-          ? 'border-red-900/60 bg-red-950/30'
+          ? 'border-red-900 bg-red-950'
           : job.status === 'done'
-            ? 'border-green-900/60 bg-green-950/20'
-            : 'border-blue-900/60 bg-blue-950/30')
+            ? 'border-emerald-900 bg-emerald-950'
+            : 'border-blue-900 bg-blue-950')
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -543,16 +543,16 @@ const SOON: { title: string; text: string; icon: LucideIcon }[] = [
   { title: 'Set up a new OLT', text: 'Get a new OLT ready for customers.', icon: Server },
 ]
 
-function IconBox({ icon: Icon, muted }: { icon: LucideIcon; muted?: boolean }) {
+function IconBox({ icon: Icon, muted, large }: { icon: LucideIcon; muted?: boolean; large?: boolean }) {
   return (
     <span
       className={
-        'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ' +
+        'flex shrink-0 items-center justify-center rounded-lg ' + (large ? 'h-12 w-12 ' : 'h-10 w-10 ') +
         (muted ? 'bg-gray-800/60 text-gray-500' : 'bg-blue-900 text-blue-300')
       }
       aria-hidden="true"
     >
-      <Icon className="h-5 w-5" />
+      <Icon className={large ? 'h-6 w-6' : 'h-5 w-5'} />
     </span>
   )
 }
@@ -640,8 +640,8 @@ export function OltTools({
             {backups == null ? <Loader2 className="h-5 w-5 animate-spin" /> : <ShieldCheck className="h-5 w-5" />}
           </span>
           <div className="min-w-0">
-            <p className="text-base font-semibold text-white">
-              {backups == null ? 'Checking backups' : last ? 'Automatic backups on' : 'No backup yet'}
+            <p className={'text-sm font-semibold ' + (backups != null && last ? 'text-emerald-300' : 'text-white')}>
+              {backups == null ? 'Checking backups' : last ? 'Automatic backups enabled' : 'No backup yet'}
             </p>
             <p className="text-sm text-gray-400">
               {backups == null
@@ -679,13 +679,11 @@ export function OltTools({
 
       <section className="rounded-xl border border-blue-900 bg-blue-950 p-6">
         <div className="flex items-start gap-4">
-          <IconBox icon={Cpu} />
+          <IconBox icon={Cpu} large />
           <div className="min-w-0">
             <h3 className="text-xl font-semibold text-white">Replacing a card?</h3>
-            <p className="mt-0.5 text-sm font-medium text-blue-300">Card replacement with every customer put back</p>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-400">
-              Replace or upgrade a GPON card. ISPMan puts every customer back on it with their speed and settings, and shows
-              who is back online.
+            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-gray-400">
+              Replace or upgrade a GPON card. ISPMan puts back every customer&apos;s settings and checks who is back online.
             </p>
             {canManage ? (
               <div className="mt-4 flex flex-wrap gap-2">
@@ -701,30 +699,28 @@ export function OltTools({
 
       <section>
         <h3 className="mb-3 text-lg font-semibold text-white">Maintenance and repair</h3>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <div className="flex min-h-[170px] flex-col justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900 p-5">
-            <div className="flex items-start gap-3">
-              <IconBox icon={Wrench} />
-              <div>
-                <p className="text-base font-semibold text-white">Repair ONU settings</p>
-                <p className="mt-1 text-sm text-gray-400">Find ONUs that show online but whose customer has no internet, and fix them.</p>
-              </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900 p-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <IconBox icon={Wrench} />
+            <div>
+              <p className="text-base font-semibold text-white">Repair ONU settings</p>
+              <p className="mt-0.5 text-sm text-gray-400">Find ONUs that show online but whose customer has no internet, and fix them.</p>
             </div>
-            {canManage ? (
-              <RepairSettingsButton oltId={oltId} slot={null} slots={gponSlots} label="Open tool" onStarted={started} className={bigQuiet + ' self-start'} />
-            ) : null}
           </div>
+          {canManage ? (
+            <RepairSettingsButton oltId={oltId} slot={null} slots={gponSlots} label="Open tool" onStarted={started} className={bigQuiet} />
+          ) : null}
         </div>
       </section>
 
       <section>
-        <h3 className="mb-3 text-sm font-semibold text-gray-400">Coming soon</h3>
+        <h3 className="mb-3 text-sm font-semibold text-gray-500">Coming soon</h3>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {SOON.map((t) => (
-            <div key={t.title} className="flex items-start gap-3 rounded-xl bg-gray-800/30 p-4">
+            <div key={t.title} className="flex items-start gap-3 rounded-xl border border-gray-800 bg-gray-800/20 p-4">
               <IconBox icon={t.icon} muted />
               <div>
-                <p className="text-sm font-semibold text-gray-300">{t.title}</p>
+                <p className="text-sm font-medium text-gray-300">{t.title}</p>
                 <p className="mt-0.5 text-xs text-gray-500">{t.text}</p>
               </div>
             </div>
