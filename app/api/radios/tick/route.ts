@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { readRadios, runRadioJobs, surveyRadios } from '@/lib/network/radio-jobs'
 import { readOnuModels } from '@/lib/olt/onu-models'
 import { nightlyDemoReset } from '@/lib/demo'
+import { dailyOltBackups } from '@/lib/olt/jobs'
 
 /**
  * Radios & SNMP, for the usage ticker's second loop (every minute).
@@ -62,6 +63,8 @@ export async function POST(req: NextRequest) {
       console.error('[onu-models] pass failed:', err instanceof Error ? err.message : String(err))
       return { read: 0, named: 0 }
     })
+    // One OLT backed up per pass, each once a day (lib/olt/jobs.ts).
+    await dailyOltBackups().catch((err) => console.error('[olt-backup] pass failed:', err instanceof Error ? err.message : String(err)))
     return NextResponse.json({ ok: true, ...read, ...jobs, ...survey, onus })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

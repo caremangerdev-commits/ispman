@@ -26,13 +26,13 @@ import type {
 
 // The mode in brackets can contain a space — "ZXAN(gpon-onu-mng 1/1/1:1)#" —
 // so it is matched on its own rather than as part of the hostname.
-const PROMPT = /(?:^|[\r\n])[^\r\n (]{1,40}(?:\([^\r\n)]{1,60}\))?[>#] ?$/
+export const PROMPT = /(?:^|[\r\n])[^\r\n (]{1,40}(?:\([^\r\n)]{1,60}\))?[>#] ?$/
 const LOGIN_STEP = /(Username:|Password:|[>#] ?$)/i
 
 /** More VLANs than this are listed by number only; each one is a command. */
 const VLAN_DETAIL_LIMIT = 40
 
-async function login(session: TelnetSession, creds: OltLogin): Promise<void> {
+export async function login(session: TelnetSession, creds: OltLogin): Promise<void> {
   await session.until(/Username:/i, 'waiting for the login prompt')
   session.send(creds.user)
   await session.until(/Password:/i, 'waiting for the password prompt')
@@ -83,7 +83,7 @@ function logTimings(session: TelnetSession, what: string, started: number): void
 }
 
 /** Runs one command and returns what it printed, without the echo or prompt. */
-async function run(session: TelnetSession, command: string, waitMs?: number): Promise<string> {
+export async function run(session: TelnetSession, command: string, waitMs?: number): Promise<string> {
   const t0 = Date.now()
   session.send(command)
   const raw = await session.until(PROMPT, 'running "' + command + '"', waitMs)
@@ -107,7 +107,7 @@ const refused = (text: string) => /%Error|%Code/.test(text)
  * the row cannot be split by position alone. The first four fields and the
  * last are always there; what lies between is read by how many fields it has.
  */
-function parseCards(text: string): OltCard[] {
+export function parseCards(text: string): OltCard[] {
   const cards: OltCard[] = []
   for (const line of text.split('\n')) {
     const f = line.trim().split(/\s+/)

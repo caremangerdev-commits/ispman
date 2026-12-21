@@ -8,6 +8,8 @@ import { OutagePanel } from '@/components/network/OutagePanel'
 import { OltPlanSpeeds } from '@/components/network/OltPlanSpeeds'
 import { SplitterPanel } from '@/components/network/SplitterPanel'
 import { OltFrontPanel } from '@/components/network/OltFrontPanel'
+import { CardSetupButton, OltBackups, OltJobBanner, RepairSettingsButton } from '@/components/network/OltJobs'
+import { cardTypeFor } from '@/lib/olt/zte-config'
 import { OltSettings } from '@/components/network/OltSettings'
 import { NewOnusPanel, OnuInsidePanel } from '@/components/network/OltSettingsExtra'
 import type { OnuAuto, OnuDefaults } from '@/lib/data/olt-defaults'
@@ -28,7 +30,7 @@ import type { Olt } from '@/lib/data/olts'
  * shown as of then.
  */
 
-type Tab = 'details' | 'authorised' | 'pending' | 'offline' | 'cards' | 'pon' | 'splitters' | 'uplinks' | 'vlans' | 'outages' | 'settings' | 'speeds'
+type Tab = 'details' | 'authorised' | 'pending' | 'offline' | 'cards' | 'pon' | 'splitters' | 'uplinks' | 'vlans' | 'outages' | 'settings' | 'speeds' | 'backups'
 
 const ONU_TABS: Tab[] = ['authorised', 'pending', 'offline']
 
@@ -194,6 +196,9 @@ export function OltDetail({
 
   const open = (t: Tab) => setTab(t)
   const cards = info?.cards ?? []
+  // Long jobs (card setup, settings repair) run only on a ZTE ISPMan may change.
+  const jobsHere = olt.brand === 'zte' && canManage && oltFeatures(olt.brand).writes
+  const [jobNudge, setJobNudge] = useState(0)
   const pon = info?.ponPorts ?? []
   const uplinks = info?.uplinks ?? []
   const vlans = info?.vlans ?? []
@@ -213,6 +218,7 @@ export function OltDetail({
     has.vlans || vlans.length ? { id: 'vlans', label: 'VLANs', count: vlans.length } : null,
     { id: 'speeds', label: 'Speeds', count: speeds.length },
     { id: 'outages', label: 'Outages' },
+    olt.brand === 'zte' ? { id: 'backups', label: 'Backups' } : null,
     canManage ? { id: 'settings', label: 'Settings' } : null,
   ] as ({ id: Tab; label: string; count?: number } | null)[]).filter(
     (t): t is { id: Tab; label: string; count?: number } => t !== null
@@ -286,6 +292,8 @@ export function OltDetail({
       {olt.ok === false && olt.error ? (
         <p className="rounded-lg bg-red-950/30 px-3 py-2 text-xs text-red-300">{olt.error}</p>
       ) : null}
+
+      {olt.brand === 'zte' ? <OltJobBanner oltId={olt.id} nudge={jobNudge} /> : null}
 
       <OltFrontPanel
         model={info?.model ?? null}
@@ -413,6 +421,7 @@ export function OltDetail({
                     <th className={th}>CPU</th>
                     <th className={th}>Memory</th>
                     <th className={th}>Status</th>
+                    {jobsHere ? <th className={th} /> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -428,6 +437,27 @@ export function OltDetail({
                       <td className={td + (cardFine(c.status) ? ' text-green-400' : ' text-amber-300')}>
                         {c.status}
                       </td>
+                      {jobsHere ? (
+                        <td className={td + ' text-right'}>
+                          {c.actual && /^GT/i.test(c.actual) && (c.status === 'TYPEMISMATCH' || cardTypeFor(c.actual) !== c.configured.toUpperCase()) ? (
+                            <CardSetupButton
+                              oltId={olt.id}
+                              slot={c.slot}
+                              from={c.configured}
+                              to={cardTypeFor(c.actual)}
+                              ports={c.ports ?? null}
+                              onStarted={() => setJobNudge((n) => n + 1)}
+                            />
+                          ) : c.actual && /^GT/i.test(c.actual) && cardFine(c.status) ? (
+                            <RepairSettingsButton
+                              oltId={olt.id}
+                              slot={c.slot}
+                              label="Fix missing ONU settings"
+                              onStarted={() => setJobNudge((n) => n + 1)}
+                            />
+                          ) : null}
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>
@@ -444,6 +474,7 @@ export function OltDetail({
         ) : null}
 
         {tab === 'outages' ? <OutagePanel oltId={olt.id} canManage={canManage} /> : null}
+        {tab === 'backups' ? <OltBackups oltId={olt.id} canManage={canManage} /> : null}
         {tab === 'splitters' ? <SplitterPanel oltId={olt.id} ports={pon.map((p) => p.name)} /> : null}
         {tab === 'settings' ? (
           <OltSettings
