@@ -30,7 +30,7 @@ import {
 } from '@/lib/radius/operations'
 import { getSession } from '@/lib/session'
 import { tenantClient } from '@/lib/supabase/tenant'
-import { activateInRadius, disconnectInRadius, getRadiusStatus, radiusConfigured } from '@/lib/radius-db'
+import { getRadiusStatus, radiusConfigured, removeFromRadius } from '@/lib/radius-db'
 import { setLoginPassword } from '@/lib/hotspot/radius'
 import { kickCustomer, unblockCustomer } from '@/lib/network/kick'
 import {
@@ -630,7 +630,7 @@ export async function updateCustomer(
   const before = (beforeRow ?? {}) as unknown as { service_plan_id?: number | null }
   const planChanged = 'service_plan_id' in patch && (patch.service_plan_id ?? null) !== (before.service_plan_id ?? null)
   const macChanged = 'mac_address' in patch && (patch.mac_address ?? null) !== macBefore
-  if (macChanged && macBefore && patch.mac_address) await moveAccessToNewMac(id, macBefore, String(patch.mac_address))
+  if (macChanged && macBefore) await cutOffOldMac(company.id, id, macBefore, (patch.mac_address as string | null) ?? null)
   if (planChanged || macChanged) await syncPlanSpeedsQuietly(company.id, [id], profile.email)
   if ('pppoe_password' in patch || 'pppoe_username' in patch || 'customer_type' in patch) {
     await syncLoginPassword(company.id, id)
@@ -642,35 +642,35 @@ export async function updateCustomer(
 }
 
 /**
- * A customer signed in by MAC keeps their access when their router is
- * replaced: the new MAC gets the same expiry the old one had, and the old MAC
- * is closed so the old router cannot get back on (it is often swapped because
- * it was faulty or taken over).
+ * When a customer's MAC is changed, the old one is cut off at once: its RADIUS
+ * rows are removed and, if that device is online, it is blocked on the router
+ * now (lib/network/kick.ts). The new MAC is NOT given access here; the office
+ * provisions it when the customer calls in, which is how the operator wants it.
  *
- * Before this, changing the MAC on the card left the access under the old
- * MAC: the customer's new router was refused until someone extended them, and
- * the old router kept working. Only for customers signed in by MAC; a login
- * customer's access is under their username, which a MAC change leaves alone.
- * Never fails the edit: the record is saved either way.
+ * Before this, the old MAC kept its access after the change, so a replaced
+ * router (often swapped because it was faulty or taken over) could still get
+ * online. Only for customers signed in by MAC; a login customer's access is
+ * under their username, which a MAC change leaves alone. Never fails the edit.
  */
-async function moveAccessToNewMac(id: number, oldMac: string, newMac: string): Promise<void> {
+async function cutOffOldMac(companyId: number, id: number, oldMac: string, newMac: string | null): Promise<void> {
   try {
     if (!radiusConfigured()) return
     const { data } = await tenantClient().from('customers').select('customer_type, pppoe_username').eq('id', id).maybeSingle()
     const c = data as { customer_type: string | null; pppoe_username: string | null } | null
     if (!c || usesLogin({ customerType: c.customer_type, pppoeUsername: c.pppoe_username })) return
-    const before = await getRadiusStatus(oldMac)
-    if (!before.exists || !before.rawExpiry) return
-    await activateInRadius(newMac, before.rawExpiry)
-    await disconnectInRadius(oldMac)
+    const rows = await removeFromRadius(oldMac)
+    const kick = await kickCustomer(companyId, id, oldMac)
     await logEvent({
       customerId: id,
       type: CUSTOMER_UPDATED,
       tag: '[customers]',
-      details: 'Access moved to the new MAC | old=' + oldMac + ' | new=' + newMac + ' | expiry=' + before.rawExpiry + ' | old MAC closed',
+      details:
+        'Old MAC cut off after a MAC change | old=' + oldMac + ' | new=' + (newMac ?? 'none') +
+        ' | radius_rows_removed=' + rows + ' | blocked_on_router=' + (kick.blocked.join(', ') || 'not online') +
+        ' | new MAC waits to be provisioned',
     })
   } catch (err) {
-    console.error('[radius] moving access to the new MAC failed for customer %d:', id, err)
+    console.error('[radius] cutting off the old MAC failed for customer %d:', id, err)
   }
 }
 
@@ -1205,7 +1205,7 @@ async function runNetworkAction(opts: {
       const cut = k.blocked.length ? 'Cut off on the router now.' : k.errors.length ? 'Could not reach the router to cut them off now; they go off when their address runs out.' : 'Not online right now.'
       note = note ? note + ' ' + cut : cut
     } else if (action === 'reconnect' || action === 'extend' || action === 'provision') {
-      await unblockCustomer(company.id, id)
+      await unblockCustomer(company.id, id, target.identity as string)
     }
   }
 

@@ -153,6 +153,21 @@ export async function activateInRadius(mac: string, expiry: string): Promise<voi
 }
 
 /**
+ * Removes every check row for an identity: that MAC or username can no longer
+ * get online at all, and nothing is left to reconnect.
+ *
+ * For a router that has been replaced: the old MAC is taken out of RADIUS, and
+ * the new one waits for the office to provision it. Returns how many rows went.
+ */
+export async function removeFromRadius(mac: string): Promise<number> {
+  const username = normaliseUsername(mac)
+  return withRetry(async () => {
+    const [result] = await radiusPool().execute('DELETE FROM radcheck WHERE username = ?', [username])
+    return (result as mysql.ResultSetHeader).affectedRows ?? 0
+  })
+}
+
+/**
  * Disconnects a customer by setting their Expiration to now.
  *
  * SEPARATE FROM extendInRadius ON PURPOSE. A disconnect writes an expiry

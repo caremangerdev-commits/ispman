@@ -113,8 +113,12 @@ export async function kickCustomer(companyId: number, customerId: number, mac: s
   return out
 }
 
-/** Takes the customer off every router's cut-off list. Nothing to do is the usual case. */
-export async function unblockCustomer(companyId: number, customerId: number): Promise<number> {
+/**
+ * Takes the customer's device off every router's cut-off list. Nothing to do is
+ * the usual case. Only entries for this MAC: an old router of theirs that was
+ * cut off when their MAC changed stays blocked.
+ */
+export async function unblockCustomer(companyId: number, customerId: number, mac: string | null): Promise<number> {
   let removed = 0
   try {
     const routers = await routersOf(companyId)
@@ -123,7 +127,10 @@ export async function unblockCustomer(companyId: number, customerId: number): Pr
         try {
           await withRouter(asTarget(r), async (s) => {
             const rows = (await s.command('/ip/firewall/address-list/print', '?list=' + LIST, '=.proplist=.id,comment'))
-              .filter((x) => (x.comment ?? '').split(' ')[0] === tag(customerId))
+              .filter((x) => {
+                const [who, m] = (x.comment ?? '').split(' ')
+                return who === tag(customerId) && (!mac || (m ?? '').toUpperCase() === mac.toUpperCase())
+              })
             for (const x of rows) {
               await s.command('/ip/firewall/address-list/remove', '=.id=' + x['.id'])
               removed += 1

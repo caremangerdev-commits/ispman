@@ -1241,7 +1241,7 @@ export async function recordServicePayment(input: ServicePaymentInput): Promise<
   // and the receipt (which already states the new expiry) stand regardless.
   if (disconnectedNow && networkExtended) {
     // Off the router's cut-off list too, if Disconnect put them there.
-    await unblockCustomer(company.id, customer.id)
+    await unblockCustomer(company.id, customer.id, identity ?? null)
     const reconnected = await reconnectCustomer(identity, company.id)
       .catch(() => ({ ok: false, reason: 'error' }))
     if (reconnected.ok) {
