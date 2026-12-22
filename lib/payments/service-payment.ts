@@ -39,6 +39,7 @@ import { grantAnchor, latestGrant } from '@/lib/data/period-grants'
 import { canExtend } from '@/lib/status'
 import { getRadiusStatus as readNetworkRecord, radiusConfigured } from '@/lib/radius-db'
 import { reconnectCustomer } from '@/lib/radius/coa'
+import { unblockCustomer } from '@/lib/network/kick'
 import { applyRadiusWrite, radiusLogDetails } from '@/lib/radius/operations'
 import { type SchemaCapabilities } from '@/lib/schema'
 import { notifyPaymentReceipt, notifyServiceRestored } from '@/lib/sms/notify'
@@ -1239,6 +1240,8 @@ export async function recordServicePayment(input: ServicePaymentInput): Promise<
   // or a router unreachable means no instant reconnect and no SMS; the payment
   // and the receipt (which already states the new expiry) stand regardless.
   if (disconnectedNow && networkExtended) {
+    // Off the router's cut-off list too, if Disconnect put them there.
+    await unblockCustomer(company.id, customer.id)
     const reconnected = await reconnectCustomer(identity, company.id)
       .catch(() => ({ ok: false, reason: 'error' }))
     if (reconnected.ok) {

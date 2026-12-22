@@ -32,6 +32,7 @@ import { getSession } from '@/lib/session'
 import { tenantClient } from '@/lib/supabase/tenant'
 import { activateInRadius, disconnectInRadius, getRadiusStatus, radiusConfigured } from '@/lib/radius-db'
 import { setLoginPassword } from '@/lib/hotspot/radius'
+import { kickCustomer, unblockCustomer } from '@/lib/network/kick'
 import {
   toConnectionType, toCustomerCategory, toCustomerType, toExpiryMode,
 } from '@/lib/types'
@@ -1192,7 +1193,21 @@ async function runNetworkAction(opts: {
 
   // --- 4. anything that follows from the write -----------------------------
   if (action === 'provision' && result.ok && !result.skipped) await syncLoginPassword(company.id, id)
-  const note = !result.skipped && opts.afterWrite ? await opts.afterWrite(target) : null
+  let note = !result.skipped && opts.afterWrite ? await opts.afterWrite(target) : null
+
+  // A customer signed in by MAC is cut off on the router now, not when their
+  // address runs out (lib/network/kick.ts); anything that brings them back
+  // takes them off that list again.
+  const byMac = !!target.identity && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(target.identity)
+  if (!result.skipped && byMac) {
+    if (action === 'disconnect') {
+      const k = await kickCustomer(company.id, id, target.identity as string)
+      const cut = k.blocked.length ? 'Cut off on the router now.' : k.errors.length ? 'Could not reach the router to cut them off now; they go off when their address runs out.' : 'Not online right now.'
+      note = note ? note + ' ' + cut : cut
+    } else if (action === 'reconnect' || action === 'extend' || action === 'provision') {
+      await unblockCustomer(company.id, id)
+    }
+  }
 
   revalidatePath('/dashboard/customers')
   revalidatePath('/dashboard/customers/' + id)
