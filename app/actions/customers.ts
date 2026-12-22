@@ -30,7 +30,7 @@ import {
 } from '@/lib/radius/operations'
 import { getSession } from '@/lib/session'
 import { tenantClient } from '@/lib/supabase/tenant'
-import { getRadiusStatus, radiusConfigured } from '@/lib/radius-db'
+import { activateInRadius, disconnectInRadius, getRadiusStatus, radiusConfigured } from '@/lib/radius-db'
 import { setLoginPassword } from '@/lib/hotspot/radius'
 import {
   toConnectionType, toCustomerCategory, toCustomerType, toExpiryMode,
@@ -629,6 +629,7 @@ export async function updateCustomer(
   const before = (beforeRow ?? {}) as unknown as { service_plan_id?: number | null }
   const planChanged = 'service_plan_id' in patch && (patch.service_plan_id ?? null) !== (before.service_plan_id ?? null)
   const macChanged = 'mac_address' in patch && (patch.mac_address ?? null) !== macBefore
+  if (macChanged && macBefore && patch.mac_address) await moveAccessToNewMac(id, macBefore, String(patch.mac_address))
   if (planChanged || macChanged) await syncPlanSpeedsQuietly(company.id, [id], profile.email)
   if ('pppoe_password' in patch || 'pppoe_username' in patch || 'customer_type' in patch) {
     await syncLoginPassword(company.id, id)
@@ -637,6 +638,39 @@ export async function updateCustomer(
   revalidatePath('/dashboard/customers/' + id)
   revalidatePath('/dashboard/customers')
   return { ok: true }
+}
+
+/**
+ * A customer signed in by MAC keeps their access when their router is
+ * replaced: the new MAC gets the same expiry the old one had, and the old MAC
+ * is closed so the old router cannot get back on (it is often swapped because
+ * it was faulty or taken over).
+ *
+ * Before this, changing the MAC on the card left the access under the old
+ * MAC: the customer's new router was refused until someone extended them, and
+ * the old router kept working. Only for customers signed in by MAC; a login
+ * customer's access is under their username, which a MAC change leaves alone.
+ * Never fails the edit: the record is saved either way.
+ */
+async function moveAccessToNewMac(id: number, oldMac: string, newMac: string): Promise<void> {
+  try {
+    if (!radiusConfigured()) return
+    const { data } = await tenantClient().from('customers').select('customer_type, pppoe_username').eq('id', id).maybeSingle()
+    const c = data as { customer_type: string | null; pppoe_username: string | null } | null
+    if (!c || usesLogin({ customerType: c.customer_type, pppoeUsername: c.pppoe_username })) return
+    const before = await getRadiusStatus(oldMac)
+    if (!before.exists || !before.rawExpiry) return
+    await activateInRadius(newMac, before.rawExpiry)
+    await disconnectInRadius(oldMac)
+    await logEvent({
+      customerId: id,
+      type: CUSTOMER_UPDATED,
+      tag: '[customers]',
+      details: 'Access moved to the new MAC | old=' + oldMac + ' | new=' + newMac + ' | expiry=' + before.rawExpiry + ' | old MAC closed',
+    })
+  } catch (err) {
+    console.error('[radius] moving access to the new MAC failed for customer %d:', id, err)
+  }
 }
 
 /**
