@@ -34,6 +34,8 @@ export type CustomerDevice = {
   live?: { online: boolean; rx: number | null; phase: string | null; readAt: string } | null
   /** For an ONU: its daily light readings, oldest first (last 60 days). */
   signal?: { day: string; min: number | null; max: number | null; last: number | null }[]
+  /** For an ONU: the drops the background watch recorded in the last 7 days, newest first. */
+  drops?: { downAt: string; upAt: string | null; cause: string | null; together: number }[]
 }
 
 type Row = {
@@ -99,6 +101,21 @@ export async function customerDevices(companyId: number, customerId: number): Pr
         const rx = Number.parseFloat(String(r.rx ?? ''))
         const d = devices.find((x) => x.serial === r.serial)
         if (d) d.live = { online: r.online, rx: Number.isFinite(rx) ? rx : null, phase: r.phase, readAt: r.updated_at }
+      }
+    }
+    // Drops the background watch saw in the last week, with their reason.
+    const drops = await tenantClient()
+      .from('onu_drops')
+      .select('serial, down_at, up_at, cause, together')
+      .eq('company_id', companyId)
+      .in('serial', serials)
+      .gte('down_at', new Date(Date.now() - 7 * 86_400_000).toISOString())
+      .order('down_at', { ascending: false })
+      .limit(200)
+    if (!drops.error) {
+      for (const r of (drops.data ?? []) as { serial: string; down_at: string; up_at: string | null; cause: string | null; together: number | null }[]) {
+        const d = devices.find((x) => x.serial === r.serial)
+        if (d) (d.drops ??= []).push({ downAt: r.down_at, upAt: r.up_at, cause: r.cause, together: r.together ?? 0 })
       }
     }
     // The daily light readings the background pass keeps, for the history line.

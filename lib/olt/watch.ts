@@ -88,15 +88,8 @@ export async function raiseNetworkAlert(companyId: number, customerId: number | 
   if (error) console.error('[olt-watch] could not raise the bell:', error.message)
 }
 
-/** The OLT's word for why an ONU went down, in plain words. */
-export function dropCause(phase: string | null | undefined): string {
-  const p = (phase ?? '').toLowerCase()
-  if (/dying|power ?off|dgi/.test(p)) return 'Lost power'
-  if (/losi|lofi|los\b|^los|sf|lob|fibre|fiber/.test(p)) return 'Lost fibre signal'
-  if (/deactiv|disable/.test(p)) return 'Turned off on the OLT'
-  if (/reboot|reset/.test(p)) return 'Restarted'
-  return p ? 'Went offline (' + phase + ')' : 'Went offline'
-}
+import { dropCause } from '@/lib/olt/drop-cause'
+export { dropCause }
 
 const who = (sn: string, owners: Record<string, OnuCustomer>) =>
   owners[sn] ? owners[sn].name + ' (' + sn + ')' : sn

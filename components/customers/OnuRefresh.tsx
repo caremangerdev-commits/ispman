@@ -14,7 +14,7 @@ export function OnuRefresh({
 }: {
   oltId: number
   onuRef: string
-  onReading: (r: { online: boolean; rx: number | null; distance: string | null; onlineFor: string | null; at: number }) => void
+  onReading: (r: { online: boolean; rx: number | null; distance: string | null; onlineFor: string | null; at: number; history: { up: string; down: string | null; cause: string | null }[] }) => void
 }) {
   const [pending, start] = useTransition()
   const [error, setError] = useState<string | null>(null)
@@ -37,6 +37,7 @@ export function OnuRefresh({
               distance: res.detail.distance,
               onlineFor: res.detail.onlineFor,
               at: Date.now(),
+              history: res.detail.history,
             })
           })
         }

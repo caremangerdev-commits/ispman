@@ -1,10 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Server } from 'lucide-react'
 
 import { TabLink } from '@/components/customers/CustomerTabs'
+import { loadOnuDetail } from '@/app/actions/olts'
+import { OnuDrops, OnuDropsLine, type OltDrop } from '@/components/customers/OnuDrops'
 import { OnuRefresh } from '@/components/customers/OnuRefresh'
 import { OnuWifiPassword } from '@/components/customers/OnuWifiPassword'
 import { RadioSignal } from '@/components/customers/RadioSignal'
@@ -115,6 +117,28 @@ function Item({
   currentIp?: string | null
 }) {
   const [fresh, setFresh] = useState<Reading | null>(null)
+  const [oltDrops, setOltDrops] = useState<OltDrop[] | null>(null)
+  const onuLive = d.kind === 'onu' && !!d.oltId && !!d.onuRef && !compact
+  const [readingOlt, setReadingOlt] = useState(onuLive)
+  // The Network tab reads the ONU from its OLT straight away: its state now,
+  // and the OLT's own list of recent drops with the reason for each.
+  useEffect(() => {
+    if (!onuLive) return
+    let gone = false
+    loadOnuDetail(d.oltId as number, d.onuRef as string)
+      .then((res) => {
+        if (gone || !res.ok) return
+        setOltDrops(res.detail.history)
+        setFresh({ online: res.detail.online, rx: res.detail.onuRx, at: Date.now(), distance: res.detail.distance, onlineFor: res.detail.onlineFor })
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!gone) setReadingOlt(false)
+      })
+    return () => {
+      gone = true
+    }
+  }, [onuLive, d.oltId, d.onuRef])
   const saved: Reading | null = d.live ? { online: d.live.online, rx: d.live.rx, at: Date.parse(d.live.readAt) } : null
   const r = fresh ?? saved
   const p = equipmentPicture(d)
@@ -138,6 +162,7 @@ function Item({
               Light <span className={'font-semibold tabular-nums ' + rxTone(r.rx).text}>{r.rx.toFixed(1)} dBm</span>
             </p>
           ) : null}
+          {d.kind === 'onu' ? <OnuDropsLine stored={d.drops ?? []} /> : null}
         </div>
       </li>
     )
@@ -173,7 +198,10 @@ function Item({
                   <OnuRefresh
                     oltId={d.oltId}
                     onuRef={d.onuRef}
-                    onReading={(x) => setFresh({ online: x.online, rx: x.rx, at: x.at, distance: x.distance, onlineFor: x.onlineFor })}
+                    onReading={(x) => {
+                      setFresh({ online: x.online, rx: x.rx, at: x.at, distance: x.distance, onlineFor: x.onlineFor })
+                      setOltDrops(x.history)
+                    }}
                   />
                 ) : null}
                 {d.serial ? <OnuWifiPassword serial={d.serial} /> : null}
@@ -188,6 +216,8 @@ function Item({
               <RxScale dbm={r?.online ? r.rx : null} />
             </div>
           ) : null}
+
+          {d.kind === 'onu' ? <OnuDrops stored={d.drops ?? []} olt={oltDrops} reading={readingOlt} /> : null}
 
           {d.kind === 'cpe' && customerId ? <RadioSignal customerId={customerId} currentIp={currentIp} /> : null}
 
