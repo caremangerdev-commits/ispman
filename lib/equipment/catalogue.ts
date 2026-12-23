@@ -92,9 +92,9 @@ export function silhouette(kind: string | null | undefined): string {
 }
 
 /** Picture to show for any device: its model's, else the outline of its kind. */
-export function devicePicture(d: { kind: string; model?: string | null }): { src: string; known: boolean } {
+export function devicePicture(d: { kind: string; model?: string | null }, size: 'small' | 'full' = 'small'): { src: string; known: boolean } {
   const hit = lookupModel(d.model, d.kind as EquipmentKind)
-  if (hit?.picture) return { src: hit.picture.small, known: true }
+  if (hit?.picture) return { src: size === 'full' ? hit.picture.src : hit.picture.small, known: true }
   if (hit?.panel) return { src: '/routers/' + hit.panel + '.svg', known: true }
   return { src: silhouette(d.kind), known: false }
 }

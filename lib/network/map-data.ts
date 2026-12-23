@@ -125,7 +125,7 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
       kind: r.kind,
       status: r.neverSeen ? 'setup' : r.status === 'up' ? 'online' : r.status === 'down' ? 'offline' : 'unchecked',
       siteId: r.siteId,
-      picture: devicePicture({ kind: r.kind, model: r.model }).src,
+      picture: devicePicture({ kind: r.kind, model: r.model }, 'full').src,
       metric:
         o ? o.on + '/' + o.all + ' ONUs online'
         : r.kind === 'ap' && sn?.clients != null ? sn.clients + ' stations'
