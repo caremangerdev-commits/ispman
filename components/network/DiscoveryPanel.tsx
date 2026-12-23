@@ -448,13 +448,21 @@ function HelpRow({ item, canManage }: { item: HelpItem; canManage: boolean }) {
               </div>
             ) : null}
           </>
+        ) : item.problem === 'confirm_connection' && item.subject.startsWith('port:') ? (
+          <>
+            <p>Use Edit map on the network map to connect each one where it really plugs in.</p>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/dashboard/network/overview" className={primary}>Open the map</Link>
+              {canManage ? <button type="button" className={quiet} onClick={later}>{item.status === 'later' ? 'Bring back' : 'Do this later'}</button> : null}
+            </div>
+          </>
         ) : item.problem === 'confirm_connection' ? (
           <>
             <p>It may be connected through other equipment. Is this right?</p>
             {canManage ? (
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={primary} disabled={pending} onClick={() => run(() => confirmConnection(id))}>Confirm connection</button>
-                <Link href="/dashboard/network/sites" className={quiet}>Correct it on the map</Link>
+                <Link href="/dashboard/network/overview" className={quiet}>Correct it on the map</Link>
                 <button type="button" className={quiet} onClick={later}>{item.status === 'later' ? 'Bring back' : 'Do this later'}</button>
               </div>
             ) : null}

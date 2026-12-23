@@ -138,7 +138,45 @@ function SiteNode({ data }: NodeProps<Node<{ text: string; online: number; total
   )
 }
 
-const nodeTypes = { equip: EquipNode, label: LabelNode, site: SiteNode }
+/**
+ * EQUIPMENT KNOWN ONLY AS "SOMEWHERE BEHIND THIS PORT" (owner's map review,
+ * 23 Dec). Discovery sees its address behind a router port but not what it
+ * plugs into, so it is one card per port, not a long row of guesses. Opens
+ * to the list; in Edit map the members come out to be connected one by one.
+ */
+type BundleData = { key: string; title: string; sub: string; members: MapNode[]; dim: boolean }
+const BUNDLE_W = 250
+const BUNDLE_ROWS = 6
+const bundleH = (n: number) => 58 + Math.min(n, BUNDLE_ROWS) * 20 + (n > BUNDLE_ROWS ? 18 : 0)
+
+function BundleNode({ data, selected }: NodeProps<Node<BundleData>>) {
+  const level = useViewportStore((s) => zoomLevel(s.transform[2]))
+  const off = data.members.filter((m) => m.status === 'offline').length
+  return (
+    <div className={'rounded-[10px] border border-dashed bg-gray-900/90 p-2.5 ' + (selected ? 'border-blue-500' : 'border-gray-600') + (data.dim ? ' opacity-25' : '')} style={{ width: BUNDLE_W }}>
+      <Handle type="target" position={Position.Top} isConnectable={false} className="!h-1.5 !w-1.5 !border-0 !bg-gray-500" />
+      {level === 0 ? (
+        <p className="text-lg font-semibold text-gray-100">{data.members.length} behind {data.title}</p>
+      ) : (
+        <>
+          <p className="text-sm font-semibold text-gray-100">{data.members.length} pieces of equipment</p>
+          <p className="text-xs text-gray-400">{data.sub}{off ? ', ' + off + ' offline' : ''}</p>
+          <ul className="mt-1.5 space-y-0.5">
+            {data.members.slice(0, BUNDLE_ROWS).map((m) => (
+              <li key={m.key} className="flex items-center gap-1.5 text-xs text-gray-200">
+                <span className={'h-1.5 w-1.5 shrink-0 rounded-full ' + STATUS[m.status].dot} />
+                <span className="truncate">{m.name}</span>
+              </li>
+            ))}
+          </ul>
+          {data.members.length > BUNDLE_ROWS ? <p className="mt-0.5 text-xs text-blue-400">and {data.members.length - BUNDLE_ROWS} more</p> : null}
+        </>
+      )}
+    </div>
+  )
+}
+
+const nodeTypes = { equip: EquipNode, label: LabelNode, site: SiteNode, bundle: BundleNode }
 
 const LINE = { confirmed: '#94a3b8', possible: '#94a3b8', unknown: '#94a3b8', review: '#f59e0b', access: '#60a5fa' }
 
@@ -167,12 +205,16 @@ function edgeStyle(e: MapEdge, selected: boolean, level: number): Partial<Edge> 
   } as Partial<Edge>
 }
 
-async function layoutTopology(nodes: MapNode[], edges: MapEdge[]): Promise<Record<string, { x: number; y: number }>> {
+async function layoutTopology(
+  nodes: MapNode[],
+  edges: { id: string; source: string; target: string }[],
+  extra: { key: string; w: number; h: number }[] = []
+): Promise<Record<string, { x: number; y: number }>> {
   const connected = nodes.filter((n) => n.connected)
-  const ids = new Set(connected.map((n) => n.key))
+  const ids = new Set([...connected.map((n) => n.key), ...extra.map((b) => b.key)])
   const out: Record<string, { x: number; y: number }> = {}
   let bottom = 0
-  if (connected.length) {
+  if (connected.length || extra.length) {
     const g = await elk.layout({
       id: 'root',
       layoutOptions: {
@@ -183,7 +225,10 @@ async function layoutTopology(nodes: MapNode[], edges: MapEdge[]): Promise<Recor
         'elk.spacing.nodeNode': '36',
         'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       },
-      children: connected.map((n) => ({ id: n.key, width: n.type === 'group' ? 140 : NODE_W, height: n.type === 'group' ? 34 : NODE_H })),
+      children: [
+        ...connected.map((n) => ({ id: n.key, width: n.type === 'group' ? 140 : NODE_W, height: n.type === 'group' ? 34 : NODE_H })),
+        ...extra.map((b) => ({ id: b.key, width: b.w, height: b.h })),
+      ],
       edges: edges.filter((e) => ids.has(e.source) && ids.has(e.target)).map((e) => ({ id: e.id, sources: [e.source], targets: [e.target] })),
     })
     for (const c of g.children ?? []) {
@@ -265,14 +310,50 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   const loose = useMemo(() => data.nodes.filter((n) => !n.connected && n.type !== 'group'), [data.nodes])
   const [drawer, setDrawer] = useState(false)
 
+  // Possible connections to equipment with nothing below it, three or more
+  // behind the same port: one card per port (not in Edit map or By site).
+  const bundles = useMemo(() => {
+    const out: { key: string; source: string; port: string | null; members: MapNode[] }[] = []
+    if (editing || view !== 'topology') return { out, hidden: new Set<string>() }
+    const hasChild = new Set(data.edges.map((e) => e.source))
+    const byKey = new Map(data.nodes.map((n) => [n.key, n]))
+    const groups = new Map<string, { source: string; port: string | null; members: MapNode[] }>()
+    for (const e of data.edges) {
+      const t = byKey.get(e.target)
+      if (e.state !== 'possible' || !t || t.type !== 'device' || hasChild.has(e.target)) continue
+      const k = e.source + '|' + (e.sourcePort ?? '')
+      const g = groups.get(k) ?? { source: e.source, port: e.sourcePort, members: [] }
+      g.members.push(t)
+      groups.set(k, g)
+    }
+    const hidden = new Set<string>()
+    for (const [k, g] of groups) {
+      if (g.members.length < 3) continue
+      g.members.sort((a, b) => (a.status === 'offline' ? -1 : 0) - (b.status === 'offline' ? -1 : 0) || a.name.localeCompare(b.name))
+      g.members.forEach((m) => hidden.add(m.key))
+      out.push({ key: 'bundle-' + k, ...g })
+    }
+    return { out, hidden }
+  }, [data.edges, data.nodes, editing, view])
+  const shown = useMemo(() => visible.filter((n) => !bundles.hidden.has(n.key)), [visible, bundles])
+  const bundleEdges: MapEdge[] = useMemo(
+    () => bundles.out.map((b) => ({
+      id: b.key, linkId: null, source: b.source, target: b.key, sourcePort: b.port, targetPort: null,
+      state: 'possible' as const, medium: 'wired', evidence: [], lastChecked: null, conflictNote: null,
+    })),
+    [bundles]
+  )
+  const [bundleOpen, setBundleOpen] = useState<{ title: string; members: MapNode[] } | null>(null)
+
   // Automatic layout, then the places people chose on top.
   useEffect(() => {
     let live = true
-    layoutTopology(visible, data.edges).then((auto) => {
+    const layoutEdges = [...data.edges.filter((e) => !bundles.hidden.has(e.target)), ...bundleEdges]
+    layoutTopology(shown, layoutEdges, bundles.out.map((b) => ({ key: b.key, w: BUNDLE_W, h: bundleH(b.members.length) }))).then((auto) => {
       if (live) setLayout({ ...auto, ...data.positions })
     })
     return () => { live = false }
-  }, [visible, data.edges, data.positions])
+  }, [shown, data.edges, data.positions, bundles, bundleEdges])
 
   const nodeName = useMemo(() => new Map(data.nodes.map((n) => [n.key, n.name])), [data.nodes])
 
@@ -310,11 +391,18 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
         x += w + 40
       }
     } else {
-      next = visible.map((n) => ({
+      next = shown.map((n) => ({
         id: n.key, type: 'equip', position: layout[n.key] ?? { x: 0, y: 0 },
         data: { ...n, dim: dim(n), canConnect: editing && n.type !== 'group' },
         draggable: editing,
       }))
+      for (const b of bundles.out) {
+        const title = b.port ?? 'this equipment'
+        next.push({
+          id: b.key, type: 'bundle', position: layout[b.key] ?? { x: 0, y: 0 }, draggable: false,
+          data: { key: b.key, title, sub: 'Seen behind ' + (nodeName.get(b.source) ?? 'a router') + (b.port ? ' ' + b.port : '') + ', exact connection not known', members: b.members, dim: b.members.every(dim) },
+        })
+      }
       if (visible.some((n) => !n.connected) && layout.__unmapped) {
         next.push({
           id: '__unmapped', type: 'label', position: layout.__unmapped, draggable: false, selectable: false,
@@ -333,12 +421,13 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
       }
     }, 0)
     return () => clearTimeout(t)
-  }, [layout, view, visible, offlineOnly, search, highlight, editing, data.sites, setNodesState, flow])
+  }, [layout, view, visible, shown, bundles, nodeName, offlineOnly, search, highlight, editing, data.sites, setNodesState, flow])
 
   const edges: Edge[] = useMemo(() => {
-    const list = [...data.edges, ...(showAccess ? data.access : [])].filter((e) => showCustomers || !e.target.startsWith('group-'))
+    const list = [...data.edges, ...bundleEdges, ...(showAccess ? data.access : [])]
+      .filter((e) => (showCustomers || !e.target.startsWith('group-')) && !bundles.hidden.has(e.target))
     return list.map((e) => ({ id: e.id, source: e.source, target: e.target, ...edgeStyle(e, edge?.id === e.id, level), data: e }))
-  }, [data.edges, data.access, showAccess, showCustomers, edge, level])
+  }, [data.edges, data.access, bundleEdges, bundles, showAccess, showCustomers, edge, level])
 
   const onDragStop = useCallback((_: unknown, node: Node, dragged: Node[]) => {
     if (!canManage || !editing) return
@@ -355,8 +444,16 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   const focus = () => {
     const q = search.trim().toLowerCase()
     if (!q) return
-    const n = nodesState.find((x) => x.type === 'equip' && ((x.data as EquipData).name.toLowerCase().includes(q) || ((x.data as EquipData).ip ?? '').includes(q)))
-    if (!n) return
+    const hit = (m: MapNode) => m.name.toLowerCase().includes(q) || (m.ip ?? '').includes(q)
+    const n = nodesState.find((x) => x.type === 'equip' && hit(x.data as EquipData))
+    if (!n) {
+      const b = nodesState.find((x) => x.type === 'bundle' && (x.data as BundleData).members.some(hit))
+      if (!b) return
+      flow.setCenter(b.position.x + BUNDLE_W / 2, b.position.y + 80, { zoom: 1.2, duration: 500 })
+      const m = (b.data as BundleData).members.find(hit)
+      if (m) setOpen(m)
+      return
+    }
     flow.setCenter(n.position.x + NODE_W / 2, n.position.y + NODE_H / 2, { zoom: 1.2, duration: 500 })
     if ((n.data as EquipData).type !== 'group') setOpen(n.data as EquipData)
   }
@@ -367,7 +464,10 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
     if (highlight?.problem === problem || keys.length === 0) { setHighlight(null); return }
     setHighlight({ problem, keys: new Set(keys) })
     if (view === 'list') setView('topology')
-    setTimeout(() => flow.fitView({ nodes: keys.map((id) => ({ id })), duration: 500, padding: 0.4, maxZoom: 1.2 }), 60)
+    // Equipment inside a "behind this port" card is shown by its card.
+    const cardOf = new Map(bundles.out.flatMap((b) => b.members.map((m) => [m.key, b.key] as const)))
+    const ids = [...new Set(keys.map((k) => cardOf.get(k) ?? k))]
+    setTimeout(() => flow.fitView({ nodes: ids.map((id) => ({ id })), duration: 500, padding: 0.4, maxZoom: 1.2 }), 60)
   }
 
   const fullScreen = () => {
@@ -531,7 +631,10 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
               onNodeDragStop={onDragStop}
               nodesDraggable={editing}
               nodesConnectable={editing}
-              onNodeClick={(_, n) => { if (n.type === 'equip' && (n.data as EquipData).type !== 'group') setOpen(n.data as EquipData) }}
+              onNodeClick={(_, n) => {
+                if (n.type === 'bundle') setBundleOpen({ title: (n.data as BundleData).sub, members: (n.data as BundleData).members })
+                else if (n.type === 'equip' && (n.data as EquipData).type !== 'group') setOpen(n.data as EquipData)
+              }}
               onEdgeClick={(_, e) => { const d = e.data as MapEdge | undefined; if (d?.linkId) setEdge(d) }}
               onConnect={(c) => { if (canManage && editing) setConnecting(c) }}
               fitView
@@ -592,6 +695,23 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
             <button type="button" onClick={() => setConfirmArrange(false)} className="rounded-lg bg-gray-800 px-3 py-1.5 text-gray-200">Cancel</button>
             <button type="button" disabled={pending} onClick={() => run(resetMapPositions, () => setConfirmArrange(false))} className="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white">Arrange automatically</button>
           </div>
+        </Sheet>
+      ) : null}
+
+      {bundleOpen ? (
+        <Sheet title={bundleOpen.members.length + ' pieces of equipment'} onClose={() => setBundleOpen(null)}>
+          <p className="text-xs text-gray-400">{bundleOpen.title}. Use Edit map to connect each one where it really plugs in.</p>
+          <ul className="mt-3 max-h-80 space-y-1 overflow-y-auto">
+            {bundleOpen.members.map((m) => (
+              <li key={m.key}>
+                <button type="button" onClick={() => { setBundleOpen(null); setOpen(m) }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-gray-800">
+                  <span className={'h-2 w-2 shrink-0 rounded-full ' + STATUS[m.status].dot} />
+                  <span className="min-w-0 flex-1 truncate text-gray-100">{m.name}</span>
+                  <span className="shrink-0 text-xs text-gray-500">{m.ip ?? m.model ?? ''}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </Sheet>
       ) : null}
 

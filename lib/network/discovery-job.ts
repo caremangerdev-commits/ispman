@@ -384,7 +384,7 @@ export async function syncHelpItems(
       .eq('company_id', companyId)
       .is('same_as_router', null)
       .limit(5000),
-    db().from('device_links').select('id, up_type, up_id, up_port, down_type, down_id, confidence, conflict, conflict_note').eq('company_id', companyId).limit(10000),
+    db().from('device_links').select('id, up_type, up_id, up_port, down_type, down_id, confidence, conflict, conflict_note, evidence').eq('company_id', companyId).limit(10000),
   ])
   type Dev = { id: number; name: string; kind: string; brand: string | null; model: string | null; ip: string | null; mac: string | null; site_id: number | null; status: string | null; customer_id?: number | null; found_via?: number | null }
   const devs = ((devices ?? []) as Dev[]).filter((d) => d.kind !== 'cpe' && !d.customer_id)
@@ -434,8 +434,30 @@ export async function syncHelpItems(
     })
   }
 
-  type L = { id: number; up_type: string; up_id: number; up_port: string | null; down_type: string; down_id: number; confidence: string; conflict: boolean; conflict_note: string | null }
+  type L = { id: number; up_type: string; up_id: number; up_port: string | null; down_type: string; down_id: number; confidence: string; conflict: boolean; conflict_note: string | null; evidence?: { detail?: string }[] | null }
+  // Equipment only known to be "somewhere behind this port": one task per
+  // port, not one per piece (the map shows them as one card).
+  const behind = new Map<string, L[]>()
   for (const l of (links ?? []) as L[]) {
+    if (l.conflict || l.confidence !== 'inferred' || l.down_type !== 'device') continue
+    if (!(l.evidence ?? []).some((e) => / seen behind /.test(e.detail ?? ''))) continue
+    const k = l.up_type + '-' + l.up_id + ':' + (l.up_port ?? '')
+    behind.set(k, [...(behind.get(k) ?? []), l])
+  }
+  const grouped = new Set<number>()
+  for (const [k, list] of behind) {
+    if (list.length < 3) continue
+    list.forEach((l) => grouped.add(l.id))
+    const port = list[0].up_port
+    drafts.push({
+      problem: 'confirm_connection', subject: 'port:' + k,
+      title: 'Place ' + list.length + ' pieces of equipment seen behind ' + (port ?? 'one connection'),
+      detail: 'ISPMan sees them out that way but not what each one plugs into.',
+      data: { ids: list.map((l) => l.down_id) },
+    })
+  }
+  for (const l of (links ?? []) as L[]) {
+    if (grouped.has(l.id)) continue
     const down = l.down_type === 'device' ? names.get(l.down_id) ?? 'Equipment' : l.down_type === 'olt' ? 'OLT' : 'Router'
     if (l.conflict) {
       drafts.push({ problem: 'review_connection', subject: 'link:' + l.id, title: 'Has ' + down + ' moved?', detail: l.conflict_note ?? 'New information differs from this connection.' })

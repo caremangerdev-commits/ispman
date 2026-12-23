@@ -81,7 +81,7 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
     db.from('network_sites').select('id, name').eq('company_id', companyId).order('name'),
     db.from('olt_onus').select('olt_id, online').eq('company_id', companyId).limit(20000),
     db.from('management_paths').select('end_type, end_id, via_router_id').eq('company_id', companyId).not('via_router_id', 'is', null).limit(5000),
-    db.from('network_help_items').select('problem, subject').eq('company_id', companyId).eq('status', 'open').limit(5000),
+    db.from('network_help_items').select('problem, subject, data').eq('company_id', companyId).eq('status', 'open').limit(5000),
     db.from('discovery_jobs').select('finished_at').eq('company_id', companyId).not('finished_at', 'is', null).order('finished_at', { ascending: false }).limit(1),
   ])
   // A connected router seen a second time as equipment (migration 0100): its
@@ -200,10 +200,10 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
     taskKeys.set('connect_router', (taskKeys.get('connect_router') ?? new Set<string>()).add(n.key))
   }
   const linkEnds = new Map(edges.filter((e) => e.linkId).map((e) => [String(e.linkId), [e.source, e.target]]))
-  for (const h of (help ?? []) as { problem: string; subject: string }[]) {
+  for (const h of (help ?? []) as { problem: string; subject: string; data?: { ids?: number[] } | null }[]) {
     counts.set(h.problem, (counts.get(h.problem) ?? 0) + 1)
     const [t, id] = [h.subject.slice(0, h.subject.indexOf(':')), h.subject.slice(h.subject.indexOf(':') + 1)]
-    const keys = t === 'link' ? linkEnds.get(id) ?? [] : [t + '-' + id]
+    const keys = t === 'link' ? linkEnds.get(id) ?? [] : t === 'port' ? (h.data?.ids ?? []).map((x) => 'device-' + x) : [t + '-' + id]
     const set = taskKeys.get(h.problem) ?? new Set<string>()
     for (const k of keys) if (present.has(k)) set.add(k)
     taskKeys.set(h.problem, set)
