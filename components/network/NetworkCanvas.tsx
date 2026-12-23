@@ -3,7 +3,7 @@
 import '@xyflow/react/dist/style.css'
 
 import {
-  Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow,
+  Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
   type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react'
 import ELK from 'elkjs/lib/elk.bundled.js'
@@ -163,7 +163,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   const [connecting, setConnecting] = useState<Connection | null>(null)
   const [msg, setMsg] = useState<DiscoveryResult | null>(null)
   const [pending, start] = useTransition()
-  const [nodesState, setNodesState] = useState<Node[]>([])
+  const [nodesState, setNodesState, onNodesChange] = useNodesState<Node>([])
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const moved = useRef(new Map<string, { x: number; y: number }>())
 
@@ -223,28 +223,16 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
     // inputs change, not on every drag.
     const t = setTimeout(() => setNodesState(next), 0)
     return () => clearTimeout(t)
-  }, [layout, view, visible, offlineOnly, search, canManage, data.sites])
+  }, [layout, view, visible, offlineOnly, search, canManage, data.sites, setNodesState])
 
   const edges: Edge[] = useMemo(() => {
     const list = [...data.edges, ...(showAccess ? data.access : [])].filter((e) => showCustomers || !e.target.startsWith('group-'))
     return list.map((e) => ({ id: e.id, source: e.source, target: e.target, ...edgeStyle(e), data: e }))
   }, [data.edges, data.access, showAccess, showCustomers])
 
-  const onNodesChange = useCallback((changes: { type: string; id: string; position?: { x: number; y: number }; dragging?: boolean }[]) => {
-    setNodesState((ns) =>
-      ns.map((n) => {
-        const c = changes.find((x) => x.id === n.id && x.type === 'position' && x.position)
-        return c?.position ? { ...n, position: c.position } : n
-      })
-    )
-    for (const c of changes) {
-      if (c.type === 'position' && c.position && c.dragging === false) moved.current.set(c.id, c.position)
-      if (c.type === 'position' && c.position) moved.current.set(c.id, c.position)
-    }
-  }, [])
-
-  const onDragStop = useCallback(() => {
+  const onDragStop = useCallback((_: unknown, node: Node, dragged: Node[]) => {
     if (!canManage) return
+    for (const n of dragged?.length ? dragged : [node]) if (n.type === 'equip') moved.current.set(n.id, n.position)
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
       const list = [...moved.current.entries()].map(([key, p]) => ({ key, x: p.x, y: p.y }))
@@ -288,7 +276,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
           { n: data.lastScan ? new Date(data.lastScan).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never', l: 'Last discovery' },
         ].map((x) => (
           <div key={x.l} className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-3">
-            <div className={'truncate text-xl font-semibold tabular-nums text-white ' + (x.c ?? '')}>{x.n}</div>
+            <div suppressHydrationWarning className={'truncate text-xl font-semibold tabular-nums text-white ' + (x.c ?? '')}>{x.n}</div>
             <div className="text-xs text-gray-400">{x.l}</div>
           </div>
         ))}
@@ -321,7 +309,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
               nodes={nodesState}
               edges={edges}
               nodeTypes={nodeTypes}
-              onNodesChange={onNodesChange as never}
+              onNodesChange={onNodesChange}
               onNodeDragStop={onDragStop}
               onNodeClick={(_, n) => { if (n.type === 'equip' && (n.data as EquipData).type !== 'group') setOpen(n.data as EquipData) }}
               onEdgeClick={(_, e) => { const d = e.data as MapEdge | undefined; if (d?.linkId) setEdge(d) }}
