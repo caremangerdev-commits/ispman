@@ -596,13 +596,15 @@ const CUSTOMER_KINDS = new Set(['onu', 'cpe'])
 const CHIP_LABEL: Record<string, string> = { onu: 'Fiber (ONU)', cpe: 'Wireless (radio)' }
 
 export function DeviceManager({
-  rows, sites, canManage, ready,
+  rows, sites, canManage, ready, oneDiscovery = false,
 }: {
   rows: InventoryRow[]
   sites: SiteOption[]
   canManage: boolean
   /** False when the devices table is not there yet: routers and OLTs still list. */
   ready: boolean
+  /** The upgraded page has its own Discover devices: no second way to find devices here. */
+  oneDiscovery?: boolean
 }) {
   const [side, setSide] = useState<'network' | 'customers'>('network')
   const [filter, setFilter] = useState('all')
@@ -692,9 +694,11 @@ export function DeviceManager({
                 ))}
               </select>
             ) : null}
-            <button type="button" onClick={() => setPanel(panel === 'discover' ? 'none' : 'discover')} className={primary}>
-              Find devices
-            </button>
+            {oneDiscovery ? null : (
+              <button type="button" onClick={() => setPanel(panel === 'discover' ? 'none' : 'discover')} className={primary}>
+                Find devices
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPanel('add')}

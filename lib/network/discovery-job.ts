@@ -380,10 +380,15 @@ export async function syncHelpItems(
         subject: 'device:' + d.id,
         title: 'Identify ' + (d.kind === 'other' && !d.model ? 'unknown equipment' : label),
         detail: [d.brand ?? 'Maker not known', d.ip].filter(Boolean).join(' · '),
+        data: { name: d.name, kind: d.kind, brand: d.brand, model: d.model, ip: d.ip, mac: d.mac },
       })
     }
     if (d.site_id == null) {
-      drafts.push({ problem: 'assign_site', subject: 'device:' + d.id, title: 'Choose a site for ' + label, detail: [d.model ?? d.kind, d.ip].filter(Boolean).join(' · ') })
+      drafts.push({
+        problem: 'assign_site', subject: 'device:' + d.id, title: 'Choose a site for ' + label,
+        detail: [d.model ?? d.kind, d.ip].filter(Boolean).join(' · '),
+        data: { name: d.name, kind: d.kind, brand: d.brand, model: d.model, ip: d.ip },
+      })
     }
     if (d.status === 'down') {
       drafts.push({ problem: 'unreachable', subject: 'device:' + d.id, title: label + ' is not answering', detail: [d.model ?? d.kind, d.ip].filter(Boolean).join(' · ') })

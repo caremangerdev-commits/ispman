@@ -209,3 +209,36 @@ to brand-specific profiles. Firmware upgrades later, not first release.
 Stages: A adapter + safety engine; B read and compare; C ONU daily operations;
 D profiles, uplinks, VLANs; E initial setup and bulk; F migration and recovery.
 Start with an audit of the existing brand adapters and firmware versions.
+
+## OLT track — Stage A audit (23 Dec 2026)
+
+What the drivers (lib/olt/*.ts, interface OltDriver in lib/olt/types.ts) do today:
+
+| Brand | Reads | ONU changes | OLT settings it can plan (planChange) | Settings run on a real unit |
+| --- | --- | --- | --- | --- |
+| ZTE (C320) | cards, uplinks, VLANs, PON ports, speed profiles, ONUs, ONU detail, learn setup | authorise, reboot, remove, enable/disable, rename, service (VLAN), speed, Wi-Fi password, ACS | VLAN add/remove, uplink VLAN add/remove, uplink mode/PVID, port description, PON on/off, speed add/remove | Yes (West Central, Ezmze) |
+| Huawei (MA5800) | cards, ONUs | read-only (writes off) | VLAN add/remove, PON on/off, description, speed add/remove | No |
+| V-SOL | ONUs | read-only | none | No |
+| C-Data (FD1608S) | uplinks, VLANs, ONUs | authorise, actions | VLAN add/remove, uplink VLAN add/remove, speed add/remove | No (read from a real config only) |
+
+Already in place that the spec asks for: every settings change is planned on
+the server from the OLT's current state (nothing typed in a browser is sent
+as a command), with its commands and its undo shown first; refusal when a
+change would cut off management or strand customers; backups and card
+recovery jobs (lib/olt/jobs.ts) for ZTE.
+
+Gaps against the spec, in build order:
+1. Safety engine around every change: one job per OLT, recheck just before
+   applying, backup first (abort if it fails), verify by reading back, risk
+   level per change, recovery state (Undo available / Recovery required /
+   Manual recovery required), audit with secrets removed.
+2. Read and compare: running config per brand, compare two backups.
+3. ONU daily work for all four brands: replace (move service to a new
+   serial), move to another port/OLT, suspend/restore, bulk changes.
+4. Profiles: line/service profiles (Huawei DBA/line/service profiles, ZTE
+   T-CONT/traffic/gemport, V-SOL and C-Data equivalents), usage counts, copy,
+   ISPMan plan → brand profile mapping.
+5. Uplinks & VLANs and PON settings for Huawei, V-SOL, C-Data (ZTE done).
+6. New-OLT guided setup and bulk configuration.
+Huawei, V-SOL and C-Data writes stay off per OLT until tested on a real unit
+with the owner's go-ahead (no test units of those brands yet).

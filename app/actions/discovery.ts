@@ -158,3 +158,55 @@ export async function markReviewed(ids: number[]): Promise<DiscoveryResult> {
   revalidatePath(DEVICES)
   return { ok: true, message: list.length === 1 ? 'Marked as reviewed.' : list.length + ' marked as reviewed.' }
 }
+
+/** "Assign sites" in bulk: several devices to one site. */
+export async function assignSites(ids: number[], siteId: number): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const list = ids.map(Number).filter(Number.isInteger).slice(0, 1000)
+  if (list.length === 0 || !Number.isInteger(Number(siteId))) return { ok: false, error: 'Choose equipment and a site.' }
+  const { data: site } = await tenantClient().from('network_sites').select('id').eq('company_id', session.company.id).eq('id', Number(siteId)).maybeSingle()
+  if (!site) return { ok: false, error: 'That site was not found.' }
+  const { error } = await tenantClient()
+    .from('network_devices')
+    .update({ site_id: Number(siteId), site_source: 'manual', reviewed_at: new Date().toISOString() })
+    .eq('company_id', session.company.id)
+    .in('id', list)
+  if (error) return { ok: false, error: 'Could not save: ' + error.message }
+  await syncHelpItems(session.company.id)
+  revalidatePath(DEVICES)
+  return { ok: true, message: list.length === 1 ? '1 device assigned.' : list.length + ' devices assigned.' }
+}
+
+/** "Identify" in bulk: several devices that are the same equipment. */
+export async function identifyDevices(ids: number[], kind: string, maker: string, model: string): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const kinds = new Set(['router', 'switch', 'ap', 'cpe', 'backhaul', 'onu', 'other'])
+  if (!kinds.has(kind)) return { ok: false, error: 'Choose what kind of equipment it is.' }
+  const list = ids.map(Number).filter(Number.isInteger).slice(0, 1000)
+  if (list.length === 0) return { ok: false, error: 'Choose equipment first.' }
+  const patch: Record<string, unknown> = { kind, identified_by: 'person', reviewed_at: new Date().toISOString() }
+  if (maker.trim()) patch.brand = maker.trim().slice(0, 60)
+  if (model.trim()) patch.model = model.trim().slice(0, 80)
+  const { error } = await tenantClient().from('network_devices').update(patch).eq('company_id', session.company.id).in('id', list)
+  if (error) return { ok: false, error: 'Could not save: ' + error.message }
+  await syncHelpItems(session.company.id)
+  revalidatePath(DEVICES)
+  return { ok: true, message: list.length === 1 ? 'Saved.' : list.length + ' devices saved.' }
+}
+
+/** A new site from inside the bulk screen. */
+export async function quickAddSite(name: string): Promise<{ ok: true; id: number; name: string } | { ok: false; error: string }> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const n = name.trim().slice(0, 80)
+  if (!n) return { ok: false, error: 'Give the site a name.' }
+  const { data, error } = await tenantClient()
+    .from('network_sites')
+    .insert({ company_id: session.company.id, name: n, kind: 'tower' })
+    .select('id, name')
+    .single()
+  if (error) return { ok: false, error: 'Could not add the site: ' + error.message }
+  return { ok: true, id: (data as { id: number }).id, name: (data as { name: string }).name }
+}

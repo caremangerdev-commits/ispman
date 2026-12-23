@@ -5,6 +5,7 @@ import { DeviceManager } from '@/components/network/DeviceManager'
 import { DiscoveryPanel } from '@/components/network/DiscoveryPanel'
 import { listSites } from '@/lib/data/sites'
 import { listRouterTunnels } from '@/lib/data/tunnels'
+import { isDemoCompany } from '@/lib/demo'
 import { latestJobs, listHelpItems } from '@/lib/network/discovery-job'
 import { buildInventory } from '@/lib/network/inventory'
 import { networkPreview } from '@/lib/network/preview'
@@ -26,14 +27,14 @@ export default async function DevicesPage() {
   const canManage = can(profile.role, 'manage_router_tunnels')
   const manager = (
     <div id="new">
-      <DeviceManager rows={rows} sites={siteOptions} canManage={canManage} ready={ready} />
+      <DeviceManager rows={rows} sites={siteOptions} canManage={canManage} ready={ready} oneDiscovery={preview} />
     </div>
   )
   if (!preview) return manager
 
   // The upgraded Network pages (migration 0094 switch): discovery and
   // "Needs your help" above the list.
-  const [jobs, help, tunnels] = await Promise.all([latestJobs(company.id, 1), listHelpItems(company.id), listRouterTunnels(company.id)])
+  const [jobs, help, tunnels, demo] = await Promise.all([latestJobs(company.id, 1), listHelpItems(company.id), listRouterTunnels(company.id), isDemoCompany(company.id)])
   return (
     <div className="space-y-6">
       <DiscoveryPanel
@@ -42,6 +43,7 @@ export default async function DevicesPage() {
         help={help}
         sites={siteOptions}
         canManage={canManage}
+        demo={demo}
       />
       {manager}
     </div>
