@@ -152,7 +152,8 @@ export function OltSettings({
   ]
   const [tab, setTab] = useState<Tab>('auto')
 
-  const [review, setReview] = useState<{ change: OltConfigChange; plan: OltChangePlan } | null>(null)
+  const [review, setReview] = useState<{ change: OltConfigChange; plan: OltChangePlan; risk?: string; riskLabel?: string } | null>(null)
+  const [sure, setSure] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const [changes, setChanges] = useState<OltChange[]>([])
@@ -184,17 +185,26 @@ export function OltSettings({
     setNote(null)
     const res = await safe(() => previewOltChange(oltId, change))
     setBusy(null)
-    if (res.ok) setReview({ change, plan: res.plan })
+    setSure(false)
+    if (res.ok) setReview({ change, plan: res.plan, risk: res.risk, riskLabel: res.riskLabel })
     else setNote({ ok: false, text: res.error })
   }
 
   const apply = async () => {
     if (!review) return
     setBusy('apply')
-    const res = await safe(() => applyOltChange(oltId, review.change))
+    const res = await safe(() => applyOltChange(oltId, review.change, review.plan.commands))
     setBusy(null)
+    // The OLT moved on since the preview: show the new plan instead of running.
+    if (!res.ok && 'replan' in res && res.replan) {
+      setReview({ ...review, plan: res.replan })
+      setSure(false)
+      setNote({ ok: false, text: res.error })
+      return
+    }
     setReview(null)
     setNote(res.ok ? { ok: true, text: res.message } : { ok: false, text: res.error })
+    if (!res.ok) void loadChanges()
     if (res.ok) {
       setOpen(null)
       setNewVlan('')
@@ -235,6 +245,16 @@ export function OltSettings({
       <div className="w-full max-w-lg rounded-2xl border border-gray-700 bg-gray-900 p-6 shadow-2xl">
         <p className="text-xs font-medium text-gray-500">Check this before it goes to the OLT</p>
         <h3 id="review-title" className="mt-1 text-lg font-semibold text-white">{review.plan.summary}</h3>
+        {review.riskLabel ? (
+          <p className={'mt-2 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ' + (review.risk === 'critical' ? 'bg-red-500/20 text-red-300' : review.risk === 'high' ? 'bg-amber-500/20 text-amber-300' : 'bg-gray-800 text-gray-300')}>
+            {review.riskLabel}
+          </p>
+        ) : null}
+        <ul className="mt-3 space-y-1 text-xs text-gray-400">
+          <li>✓ The OLT is read again just before, and nothing runs if it changed since this preview</li>
+          <li>✓ A backup of its configuration is taken first; no backup, no change</li>
+          <li>✓ Afterwards ISPMan reads the OLT back to check the change is there</li>
+        </ul>
         {review.plan.warning ? (
           <p className="mt-3 rounded-lg bg-amber-950/40 px-3 py-2 text-sm text-amber-300">{review.plan.warning}</p>
         ) : null}
@@ -251,15 +271,23 @@ export function OltSettings({
             Running ISPMan&apos;s commands is switched off for this OLT, so this can only be looked at.
           </p>
         ) : null}
+        {review.risk === 'high' || review.risk === 'critical' ? (
+          <label className="mt-4 flex items-start gap-2 text-xs text-amber-200">
+            <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} className="mt-0.5" />
+            {review.risk === 'critical'
+              ? 'I understand this can cut ISPMan off from this OLT, and I can reach it another way if it does.'
+              : 'I understand customers on this OLT may lose service while this is done.'}
+          </label>
+        ) : null}
         <div className="mt-6 flex items-center justify-end gap-2">
           <button type="button" onClick={() => setReview(null)} disabled={busy === 'apply'} className={ghost}>
             Cancel
           </button>
-          <button type="button" onClick={() => void apply()} disabled={busy === 'apply' || !runnable} className={primary}>
+          <button type="button" onClick={() => void apply()} disabled={busy === 'apply' || !runnable || ((review.risk === 'high' || review.risk === 'critical') && !sure)} className={primary}>
             {busy === 'apply' ? 'Applying…' : 'Apply'}
           </button>
         </div>
-        <p className="mt-3 text-right text-[11px] text-gray-500">The OLT is saved afterwards. You can undo it under History.</p>
+        <p className="mt-3 text-right text-[11px] text-gray-500">The OLT is saved afterwards. History shows whether it can be undone.</p>
       </div>
     </div>
   ) : null
@@ -667,8 +695,19 @@ export function OltSettings({
                   {c.madeBy ? ' · ' + c.madeBy : ''}
                   {c.undone ? ' · undone' : ''}
                 </span>
+                {c.status && c.status !== 'done' ? (
+                  <span className={'block text-xs ' + (c.status === 'failed' ? 'text-red-300' : 'text-amber-300')}>
+                    {c.status === 'failed' ? 'Failed' : c.status === 'uncertain' ? 'Result uncertain' : 'In progress'}
+                    {c.error ? ': ' + c.error : ''}
+                  </span>
+                ) : c.verify ? <span className="block text-xs text-gray-500">{c.verify}</span> : null}
+                {c.recovery && !c.undone ? (
+                  <span className="block text-xs text-gray-400">
+                    {c.recovery === 'undo_available' ? 'Undo available' : c.recovery === 'recovery_required' ? 'Recovery required: restore the backup taken just before' : c.recovery === 'manual_recovery' ? 'Manual recovery required: may need local access to the OLT' : 'Nothing was changed'}
+                  </span>
+                ) : null}
               </span>
-              {!c.undone && !c.isUndo ? (
+              {!c.undone && !c.isUndo && (c.recovery == null ? c.status == null || c.status === 'done' : c.recovery === 'undo_available') ? (
                 <button type="button" onClick={() => void undo(c)} disabled={!!busy} className={ghost}>
                   {busy === 'undo' + c.id ? 'Undoing…' : 'Undo'}
                 </button>

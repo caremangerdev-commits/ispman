@@ -6,6 +6,7 @@ import { getSchemaCapabilities } from '@/lib/schema'
 import { pollTargetsAllCompanies } from '@/lib/data/router-logins'
 import { autoDiscover } from '@/lib/network/discover'
 import { failStaleJobs } from '@/lib/network/discovery-job'
+import { recoverInterrupted } from '@/lib/olt/safety'
 import { watchDevices } from '@/lib/network/watch'
 import { watchOlts } from '@/lib/olt/watch'
 import { pollUsage } from '@/lib/usage/poll'
@@ -95,6 +96,8 @@ export async function POST(req: NextRequest) {
     }
     // Scans lost to a restart end as "could not finish" rather than spin forever.
     await failStaleJobs().catch(() => {})
+    // OLT changes a restart cut off: marked uncertain, never run again.
+    await recoverInterrupted().catch(() => 0)
     // Customer radios found and tied to their customers, every half hour:
     // reading three tables per router is cheap, but there is no need to do it
     // on every five-minute tick.

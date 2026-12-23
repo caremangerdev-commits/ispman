@@ -982,9 +982,15 @@ export type OltChange = {
   undone: boolean
   /** This row is itself an undo of another change. */
   isUndo: boolean
+  /** Migration 0097 (safety engine): how it went, and what can be done next. */
+  status?: string | null
+  recovery?: string | null
+  risk?: string | null
+  verify?: string | null
+  error?: string | null
 }
 
-export type PlanResult = { ok: true; plan: OltChangePlan } | { ok: false; error: string }
+export type PlanResult = { ok: true; plan: OltChangePlan; risk?: string; riskLabel?: string } | { ok: false; error: string }
 
 /**
  * Only the fields each kind needs, coerced, so a change that arrives from a
@@ -1082,7 +1088,9 @@ export async function previewOltChange(oltId: number, change: OltConfigChange): 
   const clean = cleanChange(change)
   if (!clean) return { ok: false, error: 'Unknown change.' }
   try {
-    return { ok: true, plan: await got.r.driver.planChange!(got.r.target, got.r.login, clean) }
+    const { riskOf, RISK_LABEL } = await import('@/lib/olt/safety')
+    const risk = riskOf(clean)
+    return { ok: true, plan: await got.r.driver.planChange!(got.r.target, got.r.login, clean), risk, riskLabel: RISK_LABEL[risk] }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
@@ -1093,31 +1101,40 @@ export async function previewOltChange(oltId: number, change: OltConfigChange): 
  * the preview: the preview may be minutes old, and nothing a browser sends is
  * ever run on an OLT as a command.
  */
-export async function applyOltChange(oltId: number, change: OltConfigChange): Promise<OltActionResult> {
+export async function applyOltChange(
+  oltId: number,
+  change: OltConfigChange,
+  approved?: string[] | null
+): Promise<OltActionResult & { replan?: OltChangePlan; recovery?: string }> {
   const got = await reachForChange(oltId, true)
   if ('error' in got) return { ok: false, error: got.error as string }
   const { session, r } = got
   const clean = cleanChange(change)
   if (!clean) return { ok: false, error: 'Unknown change.' }
-  if (oltBusy.has(r.olt.id)) return { ok: false, error: 'Another change is being made on this OLT. Try again in a moment.' }
-  oltBusy.add(r.olt.id)
-  try {
-    const plan = await r.driver.planChange!(r.target, r.login, clean)
-    await r.driver.runCommands!(r.target, r.login, plan.commands)
-    await recordChange(session.company.id, r.olt.id, session.profile.email, plan, null)
-    await logEvent({
-      type: 'olt_setting_changed',
-      tag: '[olt]',
-      details: plan.summary + ' on ' + r.olt.name + ' | commands=' + plan.commands.join(' ; ') + ' | by=' + session.profile.email,
-    })
-    // Read it back so the page shows the OLT as it now is.
-    await connect(session.company.id, r.olt.id)
-    revalidatePath(PATH + '/' + r.olt.id)
-    return { ok: true, message: plan.summary + ': done and saved on the OLT.' }
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
-  } finally {
-    oltBusy.delete(r.olt.id)
+  // Through the safety engine (lib/olt/safety.ts): lock, plan again and
+  // compare with what was approved, back up, run, read back, record.
+  const { safeChange } = await import('@/lib/olt/safety')
+  const res = await safeChange({
+    companyId: session.company.id,
+    r: r as never,
+    by: session.profile.email,
+    change: clean,
+    approved: Array.isArray(approved) ? approved.map(String) : null,
+  })
+  await logEvent({
+    type: res.ok ? 'olt_setting_changed' : 'olt_setting_failed',
+    tag: '[olt]',
+    details: (res.ok ? res.summary : 'Failed: ' + res.error) + ' on ' + r.olt.name + ' | by=' + session.profile.email,
+  })
+  await connect(session.company.id, r.olt.id).catch(() => {})
+  revalidatePath(PATH + '/' + r.olt.id)
+  if (!res.ok) return { ok: false, error: res.error, replan: res.replan, recovery: res.recovery }
+  return {
+    ok: true,
+    recovery: res.recovery,
+    message:
+      res.summary + (res.verified === true ? ': done, checked on the OLT and saved.' : ': done and saved. ISPMan could not confirm it from a reading.') +
+      ' A backup was taken just before.',
   }
 }
 
@@ -1141,19 +1158,17 @@ async function recordChange(
 export async function listOltChanges(oltId: number): Promise<{ ok: true; changes: OltChange[] } | { ok: false; error: string }> {
   const session = await getSession()
   if (!can(session.profile.role, 'view_network_infrastructure')) return { ok: false, error: 'You do not have permission to see this.' }
-  const { data, error } = await tenantClient()
-    .from('olt_changes')
-    .select('id, made_at, made_by, summary, commands, undone_at, undo_of')
-    .eq('company_id', session.company.id)
-    .eq('olt_id', Number(oltId))
-    .order('made_at', { ascending: false })
-    .limit(20)
+  const read = (cols: string) =>
+    tenantClient().from('olt_changes').select(cols).eq('company_id', session.company.id).eq('olt_id', Number(oltId)).order('made_at', { ascending: false }).limit(20)
+  let { data, error } = await read('id, made_at, made_by, summary, commands, undone_at, undo_of, status, recovery, risk, verify, error')
+  if (error && error.code === '42703') ({ data, error } = await read('id, made_at, made_by, summary, commands, undone_at, undo_of'))
   if (error) return { ok: true, changes: [] }
   return {
     ok: true,
-    changes: ((data ?? []) as {
+    changes: ((data ?? []) as unknown as {
       id: number; made_at: string; made_by: string | null; summary: string; commands: string[]
       undone_at: string | null; undo_of: number | null
+      status?: string | null; recovery?: string | null; risk?: string | null; verify?: string | null; error?: string | null
     }[]).map((c) => ({
       id: c.id,
       madeAt: c.made_at,
@@ -1162,6 +1177,11 @@ export async function listOltChanges(oltId: number): Promise<{ ok: true; changes
       commands: c.commands ?? [],
       undone: !!c.undone_at,
       isUndo: c.undo_of != null,
+      status: c.status ?? null,
+      recovery: c.recovery ?? null,
+      risk: c.risk ?? null,
+      verify: c.verify ?? null,
+      error: c.error ?? null,
     })),
   }
 }
@@ -1185,27 +1205,22 @@ export async function undoOltChange(changeId: number): Promise<OltActionResult> 
   const got = await reachForChange(row.olt_id, true)
   if ('error' in got) return { ok: false, error: got.error as string }
   const { r } = got
-  if (oltBusy.has(r.olt.id)) return { ok: false, error: 'Another change is being made on this OLT. Try again in a moment.' }
-  oltBusy.add(r.olt.id)
-  try {
-    await r.driver.runCommands!(r.target, r.login, row.undo)
-    await tenantClient().from('olt_changes').update({ undone_at: new Date().toISOString() }).eq('id', row.id)
-    await recordChange(session.company.id, r.olt.id, session.profile.email, {
-      summary: 'Undid: ' + row.summary, commands: row.undo, undo: [],
-    }, row.id)
-    await logEvent({
-      type: 'olt_setting_undone',
-      tag: '[olt]',
-      details: 'Undid "' + row.summary + '" on ' + r.olt.name + ' | by=' + session.profile.email,
-    })
-    await connect(session.company.id, r.olt.id)
-    revalidatePath(PATH + '/' + r.olt.id)
-    return { ok: true, message: 'Undone: ' + row.summary + '.' }
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
-  } finally {
-    oltBusy.delete(r.olt.id)
-  }
+  const { safeChange } = await import('@/lib/olt/safety')
+  const res = await safeChange({
+    companyId: session.company.id,
+    r: r as never,
+    by: session.profile.email,
+    undo: { of: row.id, summary: row.summary, commands: row.undo },
+  })
+  if (res.ok) await tenantClient().from('olt_changes').update({ undone_at: new Date().toISOString() }).eq('id', row.id)
+  await logEvent({
+    type: res.ok ? 'olt_setting_undone' : 'olt_setting_failed',
+    tag: '[olt]',
+    details: (res.ok ? 'Undid "' : 'Undo failed: "') + row.summary + '" on ' + r.olt.name + ' | by=' + session.profile.email,
+  })
+  await connect(session.company.id, r.olt.id).catch(() => {})
+  revalidatePath(PATH + '/' + r.olt.id)
+  return res.ok ? { ok: true, message: 'Undone: ' + row.summary + '. A backup was taken just before.' } : { ok: false, error: res.error }
 }
 
 /* -------------------------------------------------------------------------- */

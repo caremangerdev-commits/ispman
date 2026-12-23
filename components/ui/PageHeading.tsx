@@ -52,7 +52,7 @@ export function PageHeading({
   // The Network page has its own heading, "Network Overview".
   // The customer record has its own header (owner, 14 Dec 2026).
   // Devices has its own heading too (network upgrade, ChatGPT 23 Dec 2026).
-  if (pathname === '/dashboard/network' || pathname === '/dashboard/network/devices' || /^\/dashboard\/customers\/\d+/.test(pathname ?? '')) return null
+  if (pathname === '/dashboard/network' || pathname === '/dashboard/network/devices' || pathname === '/dashboard/network/overview' || /^\/dashboard\/customers\/\d+/.test(pathname ?? '')) return null
 
   return (
     // THREE LINES ON A DESK, ONE ON A PHONE.
