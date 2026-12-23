@@ -159,7 +159,10 @@ export async function learnWiring(router: PollTarget): Promise<void> {
   const passOn = (e: End) => e.type === 'device' && ['backhaul', 'switch'].includes(kindOf.get(endKey(e)) ?? '')
   const lastOutPort = (port: string): End => {
     let at: End | undefined = existing.find((l) => l.up.type === 'router' && l.up.id === router.tunnelId && l.upPort === port)?.down
-    if (!at) return up
+    // Nothing known out that port, or another router there: equipment whose
+    // own address shows on this router's bridge sits beside that router, not
+    // behind it (a router in between would hide it). Attach it to the port.
+    if (!at || !passOn(at)) return up
     // Follow single onward hops through radios and switches.
     for (let i = 0; i < 6 && passOn(at); i++) {
       const from: End = at
