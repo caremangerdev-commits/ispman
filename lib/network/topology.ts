@@ -5,6 +5,7 @@ import { sitePlacement, type SitePlacement } from '@/lib/data/sites'
 import {
   addDiscoveredLinks, chainFrom, chainSite, endKey, listLinks, type ChainNode, type DeviceLink, type End,
 } from '@/lib/network/links'
+import { macSubject, observe, type Observation } from '@/lib/network/evidence'
 import { makerFromMac } from '@/lib/network/oui'
 import { readArp, readBridgeHosts, readNeighbours, readPorts, withRouter } from '@/lib/routeros/api'
 import { tenantClient } from '@/lib/supabase/tenant'
@@ -118,25 +119,56 @@ export async function learnWiring(router: PollTarget): Promise<void> {
     if (d.ip) deviceByIp.set(d.ip, d.id)
   }
   const hostPort = new Map(hosts.map((h) => [h.mac, h.port]))
-  const found: { up: End; upPort: string; down: End; downPort: string | null }[] = []
+  const found: Parameters<typeof addDiscoveredLinks>[1] = []
   const up: End = { type: 'router', id: router.tunnelId }
+  const label = router.name ?? 'Router'
   for (const [port, n] of answer) {
     const asRouter = n.identity ? routerByName.get(n.identity.trim().toLowerCase()) : undefined
     const asDevice = (n.mac && deviceByMac.get(n.mac)) || (n.address && deviceByIp.get(n.address)) || undefined
     const down: End | null =
       asRouter != null ? { type: 'router', id: asRouter } : asDevice != null ? { type: 'device', id: asDevice } : null
-    if (down) found.push({ up, upPort: port, down, downPort: n.theirPort })
+    if (down) {
+      found.push({
+        up, upPort: port, down, downPort: n.theirPort, label,
+        evidence: [{ source: 'neighbour', detail: (n.identity ?? 'It') + ' announced itself on ' + label + ' ' + port, at: now }],
+      })
+    }
   }
   for (const o of (olts ?? []) as { id: number; mgmt_ip: string }[]) {
     const mac = arp.find((a) => a.address === o.mgmt_ip)?.mac
     const port = mac ? hostPort.get(mac) : undefined
-    if (port) found.push({ up, upPort: port, down: { type: 'olt', id: o.id }, downPort: null })
+    if (port) {
+      found.push({
+        up, upPort: port, down: { type: 'olt', id: o.id }, downPort: null, label,
+        evidence: [{ source: 'bridge_host', detail: 'OLT address ' + o.mgmt_ip + ' seen behind ' + label + ' ' + port, at: now }],
+      })
+    }
   }
   try {
     await addDiscoveredLinks(router.companyId, found)
   } catch {
     // Links are an extra; the ports and addresses are saved either way.
   }
+
+  // The sightings themselves (migration 0094): every announcement, and every
+  // address the router knows, with the port it sits behind. Bridge hosts on
+  // their own stay in mac_locations; here only what has an address too.
+  const seen: Observation[] = []
+  for (const n of neighbours) {
+    if (!n.mac) continue
+    seen.push({
+      subject: macSubject(n.mac), source: 'neighbour', seenById: router.tunnelId, place: portOf(n.heardOn),
+      data: { identity: n.identity, board: n.board, platform: n.platform, address: n.address, version: n.version, theirPort: n.theirPort },
+    })
+  }
+  for (const a of arp) {
+    if (!a.mac) continue
+    seen.push({
+      subject: macSubject(a.mac), source: 'arp', seenById: router.tunnelId, place: hostPort.get(a.mac) ?? '',
+      data: { address: a.address },
+    })
+  }
+  await observe(router.companyId, seen)
 }
 
 type PortRow = {

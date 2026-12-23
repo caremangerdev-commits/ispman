@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { SitePlacement } from '@/lib/data/sites'
+import { confidenceOf, mergeEvidence, type Confidence, type Evidence } from '@/lib/network/evidence'
 import { tenantClient } from '@/lib/supabase/tenant'
 
 /**
@@ -23,6 +24,12 @@ export type DeviceLink = {
   downPort: string | null
   medium: 'wired' | 'fiber' | 'wireless'
   source: 'auto' | 'manual'
+  /** Migration 0094. Empty / 'unknown' / null before it. */
+  evidence: Evidence[]
+  confidence: Confidence
+  lastVerifiedAt: string | null
+  conflict: boolean
+  conflictNote: string | null
 }
 
 type Row = {
@@ -35,6 +42,11 @@ type Row = {
   down_port: string | null
   medium: DeviceLink['medium']
   source: DeviceLink['source']
+  evidence?: Evidence[] | null
+  confidence?: Confidence | null
+  last_verified_at?: string | null
+  conflict?: boolean | null
+  conflict_note?: string | null
 }
 
 const NOT_READY = new Set(['PGRST205', 'PGRST204', '42P01', '42703'])
@@ -53,20 +65,27 @@ const toLink = (r: Row): DeviceLink => ({
   downPort: r.down_port,
   medium: r.medium,
   source: r.source,
+  evidence: Array.isArray(r.evidence) ? r.evidence : [],
+  confidence: r.confidence ?? (r.source === 'manual' ? 'confirmed' : 'inferred'),
+  lastVerifiedAt: r.last_verified_at ?? null,
+  conflict: Boolean(r.conflict),
+  conflictNote: r.conflict_note ?? null,
 })
+
+const BASE_COLUMNS = 'id, up_type, up_id, up_port, down_type, down_id, down_port, medium, source'
+const EVIDENCE_COLUMNS = BASE_COLUMNS + ', evidence, confidence, last_verified_at, conflict, conflict_note'
 
 /** Null before migration 0063. */
 export async function listLinks(companyId: number): Promise<DeviceLink[] | null> {
-  const { data, error } = await tenantClient()
-    .from('device_links')
-    .select('id, up_type, up_id, up_port, down_type, down_id, down_port, medium, source')
-    .eq('company_id', companyId)
-    .limit(5000)
+  const read = (cols: string) => tenantClient().from('device_links').select(cols).eq('company_id', companyId).limit(5000)
+  let { data, error } = await read(EVIDENCE_COLUMNS)
+  // Before migration 0094 the evidence columns are not there yet.
+  if (error && error.code === '42703') ({ data, error } = await read(BASE_COLUMNS))
   if (error) {
     if (NOT_READY.has(error.code ?? '')) return null
     throw new Error('Could not load links: ' + error.message)
   }
-  return ((data ?? []) as Row[]).map(toLink)
+  return ((data ?? []) as unknown as Row[]).map(toLink)
 }
 
 async function dismissed(companyId: number): Promise<Set<string>> {
@@ -81,25 +100,72 @@ async function dismissed(companyId: number): Promise<Set<string>> {
   )
 }
 
+const PERSON = (): Evidence => ({ source: 'person', detail: 'Set by hand', at: new Date().toISOString() })
+
 async function insert(
   companyId: number,
-  link: { up: End; upPort?: string | null; down: End; downPort?: string | null; medium?: DeviceLink['medium']; source: DeviceLink['source'] }
+  link: {
+    up: End
+    upPort?: string | null
+    down: End
+    downPort?: string | null
+    medium?: DeviceLink['medium']
+    source: DeviceLink['source']
+    evidence?: Evidence[]
+  }
 ): Promise<boolean> {
   if (same(link.up, link.down)) return false
-  const { error } = await tenantClient().from('device_links').upsert(
-    {
-      company_id: companyId,
-      up_type: link.up.type,
-      up_id: link.up.id,
-      up_port: link.upPort ?? null,
-      down_type: link.down.type,
-      down_id: link.down.id,
-      down_port: link.downPort ?? null,
-      medium: link.medium ?? 'wired',
-      source: link.source,
-    },
-    { onConflict: 'company_id,up_type,up_id,down_type,down_id', ignoreDuplicates: true }
-  )
+  const evidence = link.evidence ?? (link.source === 'manual' ? [PERSON()] : [])
+  const row: Record<string, unknown> = {
+    company_id: companyId,
+    up_type: link.up.type,
+    up_id: link.up.id,
+    up_port: link.upPort ?? null,
+    down_type: link.down.type,
+    down_id: link.down.id,
+    down_port: link.downPort ?? null,
+    medium: link.medium ?? 'wired',
+    source: link.source,
+  }
+  const withEvidence = {
+    ...row,
+    evidence,
+    confidence: link.source === 'manual' ? 'confirmed' : confidenceOf(evidence),
+    last_verified_at: evidence.length ? new Date().toISOString() : null,
+  }
+  const opts = { onConflict: 'company_id,up_type,up_id,down_type,down_id', ignoreDuplicates: true }
+  let { error } = await tenantClient().from('device_links').upsert(withEvidence, opts)
+  if (error && error.code === '42703') ({ error } = await tenantClient().from('device_links').upsert(row, opts))
+  return !error
+}
+
+/** A link seen again: newer evidence, checked now. A person's link stays confirmed. */
+async function refresh(companyId: number, link: DeviceLink, add: Evidence[]): Promise<void> {
+  const evidence = mergeEvidence(link.evidence, add)
+  await tenantClient()
+    .from('device_links')
+    .update({
+      evidence,
+      confidence: link.source === 'manual' ? 'confirmed' : confidenceOf(evidence),
+      last_verified_at: new Date().toISOString(),
+    })
+    .eq('company_id', companyId)
+    .eq('id', link.id)
+}
+
+/** New evidence disagrees with a link: say so on the link, change nothing. */
+async function flag(companyId: number, link: DeviceLink, note: string): Promise<void> {
+  if (link.conflict && link.conflictNote === note) return
+  await tenantClient().from('device_links').update({ conflict: true, conflict_note: note }).eq('company_id', companyId).eq('id', link.id)
+}
+
+/** A person looked at a flagged link and kept it as it is. */
+export async function clearConflict(companyId: number, linkId: number): Promise<boolean> {
+  const { error } = await tenantClient()
+    .from('device_links')
+    .update({ conflict: false, conflict_note: null })
+    .eq('company_id', companyId)
+    .eq('id', linkId)
   return !error
 }
 
@@ -117,29 +183,48 @@ async function drop(companyId: number, link: DeviceLink): Promise<void> {
 
 /**
  * Links discovery found on one router: who announced themselves on which
- * port, and which OLT sits behind which port. Added only for an end that is
- * not already somewhere in the map — once a person has drawn a chain, or
- * another router's pass has placed it, discovery does not draw a second path.
+ * port, and which OLT sits behind which port.
+ *
+ *  - Seen again where it already is: the link's evidence and "last checked"
+ *    move on.
+ *  - Seen somewhere else than where the map has it: the existing link is
+ *    flagged with what was seen, and nothing is moved. Whether a person drew
+ *    it or discovery did, a wrong move is worse than a question.
+ *  - Not on the map yet: added, with its evidence.
  */
 export async function addDiscoveredLinks(
   companyId: number,
-  found: { up: End; upPort: string; down: End; downPort: string | null }[]
+  found: { up: End; upPort: string; down: End; downPort: string | null; evidence?: Evidence[]; label?: string }[]
 ): Promise<number> {
   if (found.length === 0) return 0
   const links = await listLinks(companyId)
   if (!links) return 0
   const skip = await dismissed(companyId)
-  const placed = new Set(links.flatMap((l) => [endKey(l.down)]))
+  const placed = new Map<string, DeviceLink>()
+  for (const l of links) placed.set(endKey(l.down), l)
   let added = 0
   for (const f of found) {
-    if (same(f.up, f.down) || placed.has(endKey(f.down))) continue
+    if (same(f.up, f.down)) continue
     // The upstream end must not itself sit below the new end: that would be
     // the other router's view of the same link, backwards.
     if (links.some((l) => same(l.up, f.down) && same(l.down, f.up))) continue
     if (skip.has(endKey(f.up) + '>' + endKey(f.down))) continue
-    if (await insert(companyId, { ...f, source: 'auto' })) {
+    const evidence = f.evidence ?? []
+    const existing = placed.get(endKey(f.down))
+    if (existing) {
+      if (same(existing.up, f.up)) {
+        if (evidence.length) await refresh(companyId, existing, evidence).catch(() => {})
+      } else if (existing.up.type === 'router' && f.up.type === 'router') {
+        // Another router hearing it is a conflict only when the map says it
+        // hangs straight off a different router; deeper chains pass the
+        // announcement through and are expected to.
+        await flag(companyId, existing, (f.label ?? 'Discovery') + ' now sees it on port ' + f.upPort).catch(() => {})
+      }
+      continue
+    }
+    if (await insert(companyId, { ...f, source: 'auto', evidence })) {
       added += 1
-      placed.add(endKey(f.down))
+      placed.set(endKey(f.down), { ...(f as unknown as DeviceLink) })
     }
   }
   return added

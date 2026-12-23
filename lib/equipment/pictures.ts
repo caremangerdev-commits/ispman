@@ -24,11 +24,11 @@ export type EquipmentPicture = {
   label: string
 }
 
-type Entry = { key: string; file: string; label: string; aliases?: string[] }
+export type Entry = { key: string; file: string; label: string; aliases?: string[] }
 
 const norm = (s: string) => s.toUpperCase().replace(/^(ZTE|HUAWEI|HW|VSOL|V-SOL|CDATA|C-DATA)[-_ ]+/, '').replace(/[^A-Z0-9]/g, '')
 
-const ONUS: Entry[] = [
+export const ONUS: Entry[] = [
   // Huawei
   { key: 'HG8010H', file: 'huawei-onu-hg8010h', label: 'Huawei HG8010H' },
   { key: 'HG8040H', file: 'huawei-onu-hg8040h', label: 'Huawei HG8040H' },
@@ -73,7 +73,7 @@ const ONUS: Entry[] = [
   { key: 'FD704GWDAXR711', file: 'cdata-onu-fd704gw-dax-r711', label: 'C-Data FD704GW-DAX-R711' },
 ]
 
-const RADIOS: Entry[] = [
+export const RADIOS: Entry[] = [
   // Each family's picture also stands in for its other generations (a PowerBeam
   // M5 looks like a PowerBeam 5AC from the street); the card names the real model.
   { key: 'LBE5ACGEN2', file: 'ubiquiti-lbe-5ac-gen2', label: 'LiteBeam 5AC Gen2', aliases: ['LITEBEAM', 'LBE'] },
@@ -84,7 +84,7 @@ const RADIOS: Entry[] = [
   { key: 'C5X', file: 'mimosa-c5x', label: 'Mimosa C5x' },
 ]
 
-const OLTS: Entry[] = [
+export const OLTS: Entry[] = [
   { key: 'C320', file: 'zte-c320', label: 'ZTE C320' },
   { key: 'FD1608S', file: 'cdata-olt-fd1608s', label: 'C-Data FD1608S' },
   { key: 'V1600G2B', file: 'vsol-olt-v1600g2-b', label: 'V-SOL V1600G2-B' },
