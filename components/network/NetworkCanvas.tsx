@@ -345,6 +345,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
     })),
     [bundles]
   )
+  const [layoutId, setLayoutId] = useState(0)
   const [bundleOpen, setBundleOpen] = useState<{ title: string; members: MapNode[] } | null>(null)
 
   // Automatic layout, then the places people chose on top.
@@ -352,7 +353,10 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
     let live = true
     const layoutEdges = [...data.edges.filter((e) => !bundles.hidden.has(e.target)), ...bundleEdges]
     layoutTopology(shown, layoutEdges, bundles.out.map((b) => ({ key: b.key, w: BUNDLE_W, h: bundleH(b.members.length) }))).then((auto) => {
-      if (live) setLayout({ ...auto, ...data.positions })
+      if (live) {
+        setLayout({ ...auto, ...data.positions })
+        setLayoutId((n) => n + 1)
+      }
     })
     return () => { live = false }
   }, [shown, data.edges, data.positions, bundles, bundleEdges])
@@ -423,12 +427,15 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   // Fit once the equipment is drawn and measured, and again on a view change.
   const measured = useNodesInitialized()
   useEffect(() => {
-    const key = view + ':' + mapH
+    const key = view + ':' + mapH + ':' + layoutId
     if (!measured || fitted.current === key || nodesState.length === 0) return
-    fitted.current = key
-    const t = setTimeout(() => flow.fitView({ padding: 0.06, duration: 0 }), 20)
+    // Wait a frame so the latest positions are on screen before measuring.
+    const t = setTimeout(() => {
+      fitted.current = key
+      void flow.fitView({ padding: 0.05, duration: 0 })
+    }, 120)
     return () => clearTimeout(t)
-  }, [measured, view, mapH, nodesState.length, flow])
+  }, [measured, view, mapH, layoutId, nodesState, flow])
 
   const edges: Edge[] = useMemo(() => {
     const list = [...data.edges, ...bundleEdges, ...(showAccess ? data.access : [])]
