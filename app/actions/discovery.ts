@@ -296,6 +296,12 @@ export async function connectEquipment(up: string, down: string, medium: 'wired'
   const a = parse(up)
   const b = parse(down)
   if (!a || !b || (a.type === b.type && a.id === b.id)) return { ok: false, error: 'Choose two different pieces of equipment.' }
+  // Both ends must be this company's own equipment (beta gate 2: tenant isolation).
+  const TABLE = { router: 'router_tunnels', olt: 'olts', device: 'network_devices' } as const
+  for (const e of [a, b]) {
+    const { data } = await tenantClient().from(TABLE[e.type]).select('id').eq('company_id', session.company.id).eq('id', e.id).maybeSingle()
+    if (!data) return { ok: false, error: 'That equipment was not found.' }
+  }
   const { addBelow } = await import('@/lib/network/links')
   const ok = await addBelow(session.company.id, a, b, ['wired', 'fiber', 'wireless'].includes(medium) ? medium : 'wired')
   if (!ok) return { ok: false, error: 'Could not add that connection.' }
