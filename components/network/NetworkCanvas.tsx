@@ -279,6 +279,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const moved = useRef(new Map<string, { x: number; y: number }>())
   const fitted = useRef<string | null>(null)
+  const userMoved = useRef(false)
   // The map takes the rest of the window, whatever sits above it (banners).
   const [mapH, setMapH] = useState(640)
   useEffect(() => {
@@ -429,10 +430,14 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   useEffect(() => {
     const key = view + ':' + mapH + ':' + layoutId
     if (!measured || fitted.current === key || nodesState.length === 0) return
-    // Wait a frame so the latest positions are on screen before measuring.
+    // Fit once the latest positions are drawn, and once more after pictures
+    // have loaded and sizes settled, unless the person has moved the map.
+    userMoved.current = false
     const t = setTimeout(() => {
       fitted.current = key
       void flow.fitView({ padding: 0.05, duration: 0 })
+      // Not tied to this effect: sizes arriving from the map re-run it.
+      for (const ms of [500, 1200]) setTimeout(() => { if (!userMoved.current && fitted.current === key) void flow.fitView({ padding: 0.05, duration: 0 }) }, ms)
     }, 120)
     return () => clearTimeout(t)
   }, [measured, view, mapH, layoutId, nodesState, flow])
@@ -651,6 +656,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
               }}
               onEdgeClick={(_, e) => { const d = e.data as MapEdge | undefined; if (d?.linkId) setEdge(d) }}
               onConnect={(c) => { if (canManage && editing) setConnecting(c) }}
+              onMoveStart={(e) => { if (e) userMoved.current = true }}
               fitView
               minZoom={0.1}
               proOptions={{ hideAttribution: true }}
