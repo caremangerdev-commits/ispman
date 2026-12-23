@@ -5,12 +5,15 @@ import type { ReactNode } from 'react'
 /** Shared card shell for the dashboard's lower panels. */
 export function Panel({
   title,
+  badge,
   subtitle,
   href,
   linkLabel,
   children,
 }: {
   title: string
+  /** A small count beside the title, e.g. problems right now. */
+  badge?: ReactNode
   subtitle?: string
   href?: string
   linkLabel?: string
@@ -19,7 +22,7 @@ export function Panel({
   return (
     <section className="flex flex-col rounded-xl border border-gray-800 bg-gray-900">
       <header className="flex items-baseline justify-between gap-3 border-b border-gray-800 px-5 py-3.5">
-        <h2 className="text-sm font-semibold text-white">{title}</h2>
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-white">{title}{badge}</h2>
         {subtitle ? <p className="text-xs text-gray-500">{subtitle}</p> : null}
       </header>
 

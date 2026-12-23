@@ -43,9 +43,9 @@ export function StatCard({ label, value, icon: Icon, accent, trend, hint, href }
       <p className="mt-3 truncate text-2xl font-semibold tracking-tight text-white">{value}</p>
       <p className="mt-0.5 text-xs font-medium text-gray-400">{label}</p>
 
-      {!trend && hint ? <p className="mt-1.5 text-[11px] text-gray-600">{hint}</p> : null}
+      {!trend && hint ? <p className="mt-1.5 text-[11px] text-gray-500">{hint}</p> : null}
       {trend ? (
-        <p className="mt-1.5 text-[11px] text-gray-600">vs last month</p>
+        <p className="mt-1.5 text-[11px] text-gray-500">vs last month</p>
       ) : null}
     </>
   )

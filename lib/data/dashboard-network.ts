@@ -73,8 +73,11 @@ export async function getNetworkSummary(companyId: number): Promise<NetworkSumma
   const hasEquipment = infra.length > 0
   if (!hasEquipment) return { hasEquipment, tiles: [], issues: [] }
 
+  // A router added but never connected is waiting for setup, not broken:
+  // amber, never red (ChatGPT review, 22 Dec 2026).
+  const waiting = infra.filter((r) => r.neverSeen)
   const up = infra.filter((r) => r.status === 'up').length
-  const down = infra.filter((r) => r.status === 'down')
+  const down = infra.filter((r) => r.status === 'down' && !r.neverSeen)
   const unchecked = infra.filter((r) => r.status == null).length
 
   const tiles: NetTile[] = []
@@ -82,10 +85,10 @@ export async function getNetworkSummary(companyId: number): Promise<NetworkSumma
     label: 'Network Devices Online',
     value: up + ' / ' + infra.length,
     hint:
-      down.length === 0 && unchecked === 0
+      down.length === 0 && unchecked === 0 && waiting.length === 0
         ? 'All equipment online'
-        : [down.length ? down.length + ' offline' : '', unchecked ? unchecked + ' not checked' : ''].filter(Boolean).join(' · '),
-    tone: down.length ? 'bad' : unchecked ? 'warn' : 'good',
+        : [down.length ? down.length + ' offline' : '', waiting.length ? waiting.length + ' waiting for setup' : '', unchecked ? unchecked + ' not checked' : ''].filter(Boolean).join(' · '),
+    tone: down.length ? 'bad' : unchecked || waiting.length ? 'warn' : 'good',
     href: '/dashboard/network/sites',
   })
 
@@ -120,8 +123,11 @@ export async function getNetworkSummary(companyId: number): Promise<NetworkSumma
     tiles.push({
       label: 'Routers Connected',
       value: on + ' / ' + routers.length,
-      hint: on === routers.length ? 'All routers reachable' : routers.length - on + ' not reachable',
-      tone: on === routers.length ? 'good' : 'bad',
+      hint:
+        on === routers.length
+          ? 'All routers reachable'
+          : [routers.filter((r) => r.status === 'down' && !r.neverSeen).length ? routers.filter((r) => r.status === 'down' && !r.neverSeen).length + ' not reachable' : '', routers.filter((r) => r.neverSeen).length ? routers.filter((r) => r.neverSeen).length + ' waiting for setup' : ''].filter(Boolean).join(' · '),
+      tone: on === routers.length ? 'good' : routers.some((r) => r.status === 'down' && !r.neverSeen) ? 'bad' : 'warn',
       href: '/dashboard/network',
     })
   }
@@ -170,6 +176,10 @@ export async function getNetworkSummary(companyId: number): Promise<NetworkSumma
         tone: 'warn',
       })
     }
+  }
+
+  for (const r of waiting) {
+    issues.push({ rank: 6, title: 'Router waiting for setup', detail: r.name + ' · run its setup line', href: '/dashboard/network', tone: 'warn' })
   }
 
   issues.sort((a, b) => a.rank - b.rank)

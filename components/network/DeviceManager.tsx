@@ -45,6 +45,8 @@ export type InventoryRow = {
   /** Set for rows that live in the devices table and can be edited here. */
   deviceId: number | null
   status: 'up' | 'down' | null
+  /** Routers: set up in ISPMan but never connected yet. */
+  neverSeen?: boolean
   /** When a device's status last changed, where ISPMan knows it. */
   statusSince?: string | null
   /** How to put this row at a site: which table, which id. */

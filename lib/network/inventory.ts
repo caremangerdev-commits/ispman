@@ -54,6 +54,7 @@ export async function buildInventory(companyId: number): Promise<{ rows: Invento
       href: '/dashboard/network',
       deviceId: null,
       status: status === 'up' ? 'up' : status === 'down' || status === 'never' ? 'down' : null,
+      neverSeen: status === 'never',
       place: { table: 'router', id: t.id },
       siteId: placed.routers.get(t.id) ?? null,
       linksToSiteId: null,

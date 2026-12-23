@@ -12,7 +12,19 @@ import type { NetIssue } from '@/lib/data/dashboard-network'
 export function NetworkNow({ issues }: { issues: NetIssue[] }) {
   const shown = issues.slice(0, 5)
   return (
-    <Panel title="Network Now" subtitle="Problems on your equipment" href="/dashboard/network/sites" linkLabel="View all">
+    <Panel
+      title="Network Now"
+      badge={
+        issues.some((i) => i.tone === 'bad') ? (
+          <span className="rounded-full bg-red-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-red-400">
+            {issues.filter((i) => i.tone === 'bad').length}
+          </span>
+        ) : null
+      }
+      subtitle="Problems on your equipment"
+      href="/dashboard/network/sites"
+      linkLabel="View all"
+    >
       {shown.length === 0 ? (
         <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
           <CheckCircle2 className="h-6 w-6 text-green-500" aria-hidden />
