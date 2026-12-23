@@ -4,7 +4,7 @@ import '@xyflow/react/dist/style.css'
 
 import {
   Background, BackgroundVariant, ControlButton, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider,
-  useNodesInitialized, useNodesState, useReactFlow, useViewportStore,
+  useNodesState, useReactFlow, useViewportStore,
   type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react'
 import ELK from 'elkjs/lib/elk.bundled.js'
@@ -156,7 +156,7 @@ function BundleNode({ data, selected }: NodeProps<Node<BundleData>>) {
   const unk = data.members.length - off - on
   const border = selected ? 'border-blue-500' : off ? 'border-red-500/70' : 'border-gray-500'
   return (
-    <div className={'rounded-[10px] border border-dashed bg-slate-800/60 p-2.5 ' + border + (data.dim ? ' opacity-25' : '')} style={{ width: BUNDLE_W }}>
+    <div className={'rounded-[10px] border border-dashed bg-gray-800/50 p-2.5 ' + border + (data.dim ? ' opacity-25' : '')} style={{ width: BUNDLE_W }}>
       <Handle type="target" position={Position.Top} isConnectable={false} className="!h-1.5 !w-1.5 !border-0 !bg-gray-500" />
       {level === 0 ? (
         <p className="text-lg font-semibold text-gray-100">{data.members.length} behind {data.title}{off ? <span className="text-red-300">, {off} offline</span> : null}</p>
@@ -282,7 +282,7 @@ async function layoutTopology(
   laid.sort((a, b) => b.keys.length - a.keys.length)
   const HEAD = 56
   const GAP = 140
-  const maxRow = Math.max(2600, ...laid.map((l) => l.w))
+  const maxRow = Math.max(5200, ...laid.map((l) => l.w * 1.6))
   let x = 0
   let y = 0
   let rowH = 0
@@ -534,21 +534,22 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   }, [layout, parts, view, visible, shown, bundles, nodeName, offlineOnly, search, highlight, confirmedOnly, focusKey, editing, data, setNodesState, flow])
 
   // Fit once the equipment is drawn and measured, and again on a view change.
-  const measured = useNodesInitialized()
+  // Fit when a new layout is drawn (and on a view or size change): at once,
+  // and twice more as pictures load and sizes settle, unless the person has
+  // started moving the map themselves.
+  const fitTimers = useRef<ReturnType<typeof setTimeout>[]>([])
+  const hasNodes = nodesState.length > 0
   useEffect(() => {
     const key = view + ':' + mapH + ':' + layoutId
-    if (!measured || fitted.current === key || nodesState.length === 0) return
-    // Fit once the latest positions are drawn, and once more after pictures
-    // have loaded and sizes settled, unless the person has moved the map.
+    if (!hasNodes || fitted.current === key) return
+    fitted.current = key
     userMoved.current = false
-    const t = setTimeout(() => {
-      fitted.current = key
-      void flow.fitView({ padding: 0.05, duration: 0 })
-      // Not tied to this effect: sizes arriving from the map re-run it.
-      for (const ms of [500, 1200]) setTimeout(() => { if (!userMoved.current && fitted.current === key) void flow.fitView({ padding: 0.05, duration: 0 }) }, ms)
-    }, 120)
-    return () => clearTimeout(t)
-  }, [measured, view, mapH, layoutId, nodesState, flow])
+    fitTimers.current.forEach(clearTimeout)
+    fitTimers.current = [150, 600, 1500].map((ms) =>
+      setTimeout(() => { if (!userMoved.current && fitted.current === key) void flow.fitView({ padding: 0.05, duration: 0 }) }, ms)
+    )
+  }, [view, mapH, layoutId, hasNodes, flow])
+  useEffect(() => () => fitTimers.current.forEach(clearTimeout), [])
 
   const edges: Edge[] = useMemo(() => {
     const list = [...data.edges, ...bundleEdges, ...(showAccess ? data.access : [])]
@@ -769,7 +770,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
         {view === 'list' ? (
           <ListView data={data} onOpen={setOpen} />
         ) : (
-          <div ref={wrap} style={{ height: mapH }} className={'overflow-hidden rounded-xl border bg-gray-950 ' + (editing ? 'border-blue-600/60' : 'border-gray-800')}>
+          <div ref={wrap} style={{ height: mapH }} onPointerDown={() => { userMoved.current = true }} onWheel={() => { userMoved.current = true }} className={'overflow-hidden rounded-xl border bg-gray-950 ' + (editing ? 'border-blue-600/60' : 'border-gray-800')}>
             <style>{'.react-flow__edge:hover path.react-flow__edge-path{stroke-width:3px}'}</style>
             <ReactFlow
               nodes={nodesState}
@@ -789,7 +790,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
               onPaneClick={() => setFocusKey(null)}
               onEdgeClick={(_, e) => { const d = e.data as MapEdge | undefined; if (d?.linkId) setEdge(d) }}
               onConnect={(c) => { if (canManage && editing) setConnecting(c) }}
-              onMoveStart={(e) => { if (e) userMoved.current = true }}
+
               fitView
               minZoom={0.1}
               proOptions={{ hideAttribution: true }}
