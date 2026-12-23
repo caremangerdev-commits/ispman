@@ -199,7 +199,29 @@ export async function handleIncoming(m: Incoming): Promise<void> {
   }
   if (m.name && m.name !== lead.profile_name) await save(to, { profile_name: m.name })
 
-  if (/^(start over|restart|reset|menu)$/.test(norm(m.text))) {
+  // Promised on ispman.online/privacy and /data-deletion.
+  const said = norm(m.text)
+  if (said === 'stop' || said === 'unsubscribe') {
+    await save(to, { step: 'stopped' })
+    await sendText(to, 'Done. We will not send you any more messages. Send START if you change your mind.')
+    await email('WhatsApp STOP from +' + to, [['WhatsApp', '+' + to], ['Business', lead.business || '—']])
+    return
+  }
+  if (said === 'delete my data') {
+    await save(to, { step: 'stopped' })
+    await sendText(to, 'Got it. We will delete what we hold about this number within 30 days and tell you here when it is done.')
+    await email('Delete my data: +' + to, [['WhatsApp', '+' + to], ['Business', lead.business || '—'], ['Do', 'Delete this lead and its messages within 30 days, then confirm on WhatsApp']])
+    return
+  }
+  if (lead.step === 'stopped') {
+    if (said !== 'start') return
+    await save(to, { step: lead.completed_at ? 'done' : 'business' })
+    if (!lead.completed_at) await askBusiness(to, m.name ?? lead.profile_name)
+    else await sendText(to, 'Welcome back. Send your question and someone from ISPMan will reply here.')
+    return
+  }
+
+  if (/^(start over|restart|reset|menu)$/.test(said)) {
     await save(to, { step: 'business', business: null, customers: null, network: null, olt: null, mikrotik: null, need: null, completed_at: null })
     await askBusiness(to, m.name ?? lead.profile_name)
     return

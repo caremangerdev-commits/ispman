@@ -33,6 +33,7 @@ const STEP: Record<string, string> = {
   mikrotik: 'Asked MikroTik',
   need: 'Asked needs',
   done: 'Finished',
+  stopped: 'Asked us to stop',
 }
 
 export default async function WhatsappPage() {
