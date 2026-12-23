@@ -101,13 +101,69 @@ export function demoLink(token: string): string {
 export async function saveDemoStartingPoint(companyId: number): Promise<number> {
   const { data, error } = await createAdminClient().rpc('demo_snapshot_take', { p_company: companyId })
   if (error) throw new Error(error.message)
+  await saveRadiusOffsets(companyId)
   return Number(data) || 0
+}
+
+/*
+ * THE NETWORK SIDE OF THE RESET (owner, 22 Dec 2026). A customer's active or
+ * expired status comes from the RADIUS database, which the snapshot above does
+ * not hold, so the demo's customers all ran out a week after it was saved and
+ * a visitor saw 15 of 20 expired. Each customer's expiry is kept as an offset
+ * from the moment the starting point was saved, and put back that far from
+ * "now" on every reset. Demo customers use made-up 02:DE:... addresses, which
+ * no real device has.
+ */
+async function demoMacs(companyId: number): Promise<string[]> {
+  const { data } = await createAdminClient().from('customers').select('mac_address').eq('company_id', companyId)
+  return ((data ?? []) as { mac_address: string | null }[])
+    .map((r) => (r.mac_address ?? '').trim().toUpperCase())
+    .filter((m) => /^02:DE(:[0-9A-F]{2}){4}$/.test(m))
+}
+
+async function saveRadiusOffsets(companyId: number): Promise<void> {
+  const { batchGetRadiusStatus, radiusConfigured } = await import('@/lib/radius-db')
+  if (!radiusConfigured()) return
+  const macs = await demoMacs(companyId)
+  const reg = await batchGetRadiusStatus(macs)
+  const now = Date.now()
+  const rows = macs
+    .map((mac) => ({ mac, expiry: reg.get(mac)?.expiry ?? null }))
+    .filter((r): r is { mac: string; expiry: Date } => r.expiry instanceof Date)
+    .map((r) => ({ company_id: companyId, mac: r.mac, offset_minutes: Math.round((r.expiry.getTime() - now) / 60_000) }))
+  const db = createAdminClient()
+  await db.from('demo_radius_offsets').delete().eq('company_id', companyId)
+  if (rows.length) {
+    const { error } = await db.from('demo_radius_offsets').insert(rows)
+    if (error) throw new Error('Could not save the demo network state: ' + error.message)
+  }
+}
+
+async function restoreRadiusOffsets(companyId: number): Promise<number> {
+  const { activateInRadius, radiusConfigured } = await import('@/lib/radius-db')
+  const { formatRadiusExpiration } = await import('@/lib/radius/format')
+  if (!radiusConfigured()) return 0
+  const { data, error } = await createAdminClient().from('demo_radius_offsets').select('mac, offset_minutes').eq('company_id', companyId)
+  if (error || !data) return 0
+  const now = Date.now()
+  let done = 0
+  for (const r of data as { mac: string; offset_minutes: number }[]) {
+    if (!/^02:DE(:[0-9A-F]{2}){4}$/.test(r.mac)) continue
+    await activateInRadius(r.mac, formatRadiusExpiration(new Date(now + r.offset_minutes * 60_000)))
+    done += 1
+  }
+  return done
 }
 
 /** Puts the demo company back to its starting point, dates moved up to today. */
 export async function resetDemoCompany(companyId: number): Promise<number> {
   const { data, error } = await createAdminClient().rpc('demo_reset', { p_company: companyId })
   if (error) throw new Error(error.message)
+  try {
+    await restoreRadiusOffsets(companyId)
+  } catch (err) {
+    console.error('[demo] could not put back the network state:', err instanceof Error ? err.message : String(err))
+  }
   return Number(data) || 0
 }
 
