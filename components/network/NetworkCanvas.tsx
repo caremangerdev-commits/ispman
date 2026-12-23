@@ -223,8 +223,7 @@ async function layoutTopology(
         'elk.edgeRouting': 'ORTHOGONAL',
         'elk.layered.spacing.nodeNodeBetweenLayers': '80',
         'elk.spacing.nodeNode': '36',
-        'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
-        'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
+        'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
         'elk.separateConnectedComponents': 'true',
         'elk.spacing.componentComponent': '90',
       },
@@ -424,11 +423,12 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   // Fit once the equipment is drawn and measured, and again on a view change.
   const measured = useNodesInitialized()
   useEffect(() => {
-    if (!measured || fitted.current === view || nodesState.length === 0) return
-    fitted.current = view
+    const key = view + ':' + mapH
+    if (!measured || fitted.current === key || nodesState.length === 0) return
+    fitted.current = key
     const t = setTimeout(() => flow.fitView({ padding: 0.06, duration: 0 }), 20)
     return () => clearTimeout(t)
-  }, [measured, view, nodesState.length, flow])
+  }, [measured, view, mapH, nodesState.length, flow])
 
   const edges: Edge[] = useMemo(() => {
     const list = [...data.edges, ...bundleEdges, ...(showAccess ? data.access : [])]
