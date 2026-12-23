@@ -4,7 +4,7 @@ import '@xyflow/react/dist/style.css'
 
 import {
   Background, BackgroundVariant, ControlButton, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider,
-  useNodesState, useReactFlow, useViewportStore,
+  useNodesInitialized, useNodesState, useReactFlow, useViewportStore,
   type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react'
 import ELK from 'elkjs/lib/elk.bundled.js'
@@ -224,6 +224,9 @@ async function layoutTopology(
         'elk.layered.spacing.nodeNodeBetweenLayers': '80',
         'elk.spacing.nodeNode': '36',
         'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+        'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
+        'elk.separateConnectedComponents': 'true',
+        'elk.spacing.componentComponent': '90',
       },
       children: [
         ...connected.map((n) => ({ id: n.key, width: n.type === 'group' ? 140 : NODE_W, height: n.type === 'group' ? 34 : NODE_H })),
@@ -414,14 +417,18 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
     // inputs change, not on every drag.
     const t = setTimeout(() => {
       setNodesState(next)
-      // Fit once the real nodes are in (fitView on mount only sees an empty map), and on a view change.
-      if (fitted.current !== view) {
-        fitted.current = view
-        setTimeout(() => flow.fitView({ padding: 0.08, duration: 0 }), 30)
-      }
     }, 0)
     return () => clearTimeout(t)
   }, [layout, view, visible, shown, bundles, nodeName, offlineOnly, search, highlight, editing, data.sites, setNodesState, flow])
+
+  // Fit once the equipment is drawn and measured, and again on a view change.
+  const measured = useNodesInitialized()
+  useEffect(() => {
+    if (!measured || fitted.current === view || nodesState.length === 0) return
+    fitted.current = view
+    const t = setTimeout(() => flow.fitView({ padding: 0.06, duration: 0 }), 20)
+    return () => clearTimeout(t)
+  }, [measured, view, nodesState.length, flow])
 
   const edges: Edge[] = useMemo(() => {
     const list = [...data.edges, ...bundleEdges, ...(showAccess ? data.access : [])]
