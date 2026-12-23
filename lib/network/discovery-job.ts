@@ -6,7 +6,7 @@ import { listRouterTunnels } from '@/lib/data/tunnels'
 import { lookupModel } from '@/lib/equipment/catalogue'
 import { autoDiscover } from '@/lib/network/discover'
 import { macSubject, observe } from '@/lib/network/evidence'
-import { readNeighbours, withRouter } from '@/lib/routeros/api'
+import { readNeighbours, readSelf, withRouter } from '@/lib/routeros/api'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 /**
@@ -204,7 +204,22 @@ export async function runJob(companyId: number, id: number): Promise<void> {
       counts.routers = targets.length
       if (targets.length === 0) throw new Error('None of your routers has had its setup command yet.')
       // MikroTiks that announce themselves but are not connected to ISPMan.
+      // A connected router is known by its name in ISPMan, and also by what it
+      // calls itself and its own MACs and addresses: "Wcnet Ccr1036" in ISPMan
+      // announces itself as "ccr1036".
       const connected = new Set((await listRouterTunnels(companyId)).filter((t) => !t.revokedAt).map((t) => t.name.trim().toLowerCase()))
+      const selfMacs = new Set<string>()
+      const selfIps = new Set<string>()
+      for (const r of await scanTargets(companyId)) {
+        try {
+          const me = await withRouter({ host: r.tunnelIp, port: r.login.port, user: r.login.user, password: r.login.password }, (s) => readSelf(s))
+          if (me.identity) connected.add(me.identity.trim().toLowerCase())
+          me.macs.forEach((m) => selfMacs.add(m))
+          me.addresses.forEach((a) => selfIps.add(a))
+        } catch {
+          // Unreadable: it is reported below when its own turn comes.
+        }
+      }
       for (const r of targets) {
         try {
           const ns = await withRouter(
@@ -215,6 +230,7 @@ export async function runJob(companyId: number, id: number): Promise<void> {
             const mikrotik = /mikrotik|routeros/i.test(n.platform ?? '')
             if (!mikrotik || !n.mac || !n.identity) continue
             if (connected.has(n.identity.trim().toLowerCase())) continue
+            if (selfMacs.has(n.mac.toUpperCase()) || (n.address && selfIps.has(n.address))) continue
             downstream.push({ mac: n.mac, identity: n.identity, board: n.board, address: n.address, via: r, port: (n.heardOn ?? '').split(',')[0].trim() })
           }
         } catch (err) {

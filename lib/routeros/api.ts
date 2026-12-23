@@ -721,3 +721,19 @@ export async function pingFrom(session: RouterOsSession, address: string): Promi
   const rows = await session.command('/ping', '=address=' + address, '=count=2', '=interval=200ms')
   return rows.some((r) => Number(r.received ?? '0') > 0)
 }
+
+/** Who a router is: the name it announces, and every MAC and address of its own. */
+export type RouterSelf = { identity: string | null; macs: string[]; addresses: string[] }
+
+export async function readSelf(session: RouterOsSession): Promise<RouterSelf> {
+  const [id, ifaces, addrs] = [
+    await session.command('/system/identity/print'),
+    await session.command('/interface/print', '=.proplist=mac-address').catch(() => [] as Record<string, string>[]),
+    await session.command('/ip/address/print', '=.proplist=address').catch(() => [] as Record<string, string>[]),
+  ]
+  return {
+    identity: (id[0]?.name ?? '').trim() || null,
+    macs: ifaces.map((r) => (r['mac-address'] ?? '').trim().toUpperCase()).filter(Boolean),
+    addresses: addrs.map((r) => (r.address ?? '').split('/')[0].trim()).filter(Boolean),
+  }
+}
