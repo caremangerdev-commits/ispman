@@ -1,0 +1,160 @@
+'use server'
+
+import { after } from 'next/server'
+import { revalidatePath } from 'next/cache'
+
+import { logEvent } from '@/lib/audit'
+import {
+  createJob, getJob, requestCancel, runJob, setHelpLater, syncHelpItems, type DiscoveryJob,
+} from '@/lib/network/discovery-job'
+import { clearConflict } from '@/lib/network/links'
+import { networkPreview } from '@/lib/network/preview'
+import { can } from '@/lib/permissions'
+import { getSession } from '@/lib/session'
+import { tenantClient } from '@/lib/supabase/tenant'
+
+/**
+ * Discovery scans and the "Needs your help" list (network upgrade phase 2).
+ * Only for companies with the upgraded Network pages switched on.
+ */
+
+export type DiscoveryResult = { ok: true; message?: string; jobId?: number } | { ok: false; error: string }
+
+const DEVICES = '/dashboard/network/devices'
+
+async function manager() {
+  const session = await getSession()
+  if (!can(session.profile.role, 'manage_router_tunnels')) return null
+  if (!(await networkPreview(session.company.id))) return null
+  return session
+}
+
+async function viewer() {
+  const session = await getSession()
+  if (!can(session.profile.role, 'view_network_infrastructure')) return null
+  return session
+}
+
+export async function startDiscovery(scope: 'all' | 'router', routerId: number | null): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const companyId = session.company.id
+  const made = await createJob(companyId, scope === 'router' ? 'router' : 'all', scope === 'router' ? Number(routerId) || null : null, session.profile.id)
+  if (!made.ok) return made
+  const id = made.id
+  // Runs on the server after this answer is sent: the page can be closed.
+  after(async () => {
+    try {
+      await runJob(companyId, id)
+    } catch (err) {
+      console.error('[discovery] job ' + id + ':', err instanceof Error ? err.message : String(err))
+    }
+  })
+  await logEvent({ type: 'network_scan', details: scope === 'router' ? 'Started a network scan through one router' : 'Started a network scan' }).catch(() => {})
+  return { ok: true, jobId: id }
+}
+
+export async function discoveryStatus(id: number): Promise<DiscoveryJob | null> {
+  const session = await viewer()
+  if (!session) return null
+  return getJob(session.company.id, Number(id))
+}
+
+export async function stopDiscovery(id: number): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  await requestCancel(session.company.id, Number(id))
+  return { ok: true, message: 'Stopping…' }
+}
+
+export async function helpLater(id: number, later = true): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  await setHelpLater(session.company.id, Number(id), later)
+  revalidatePath(DEVICES)
+  return { ok: true }
+}
+
+/** "Confirm connection": a possible connection a person says is right. */
+export async function confirmConnection(linkId: number): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const db = tenantClient()
+  const { data } = await db.from('device_links').select('evidence').eq('company_id', session.company.id).eq('id', Number(linkId)).maybeSingle()
+  if (!data) return { ok: false, error: 'That connection was not found.' }
+  const evidence = [
+    { source: 'person', detail: 'Confirmed by ' + (session.profile.first_name ?? 'you'), at: new Date().toISOString() },
+    ...(((data as { evidence?: unknown[] }).evidence ?? []) as unknown[]),
+  ]
+  await db
+    .from('device_links')
+    .update({ confidence: 'confirmed', evidence, conflict: false, conflict_note: null, last_verified_at: new Date().toISOString() })
+    .eq('company_id', session.company.id)
+    .eq('id', Number(linkId))
+  await syncHelpItems(session.company.id)
+  revalidatePath(DEVICES)
+  return { ok: true, message: 'Connection confirmed.' }
+}
+
+/** "Keep existing connection": the flag goes, the connection stays as it was. */
+export async function keepConnection(linkId: number): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  if (!(await clearConflict(session.company.id, Number(linkId)))) return { ok: false, error: 'That connection was not found.' }
+  await syncHelpItems(session.company.id)
+  revalidatePath(DEVICES)
+  return { ok: true, message: 'Kept as it was.' }
+}
+
+/** "Confirm equipment": what a person says an unknown device is. */
+export async function identifyDevice(id: number, kind: string, maker: string, model: string): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const kinds = new Set(['router', 'switch', 'ap', 'cpe', 'backhaul', 'onu', 'other'])
+  if (!kinds.has(kind)) return { ok: false, error: 'Choose what kind of equipment it is.' }
+  const { error } = await tenantClient()
+    .from('network_devices')
+    .update({
+      kind,
+      brand: maker.trim().slice(0, 60) || null,
+      model: model.trim().slice(0, 80) || null,
+      identified_by: 'person',
+      reviewed_at: new Date().toISOString(),
+    })
+    .eq('company_id', session.company.id)
+    .eq('id', Number(id))
+  if (error) return { ok: false, error: 'Could not save: ' + error.message }
+  await syncHelpItems(session.company.id)
+  revalidatePath(DEVICES)
+  return { ok: true, message: 'Saved.' }
+}
+
+/** "Assign site" from the list. */
+export async function assignDeviceSite(id: number, siteId: number | null): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const { error } = await tenantClient()
+    .from('network_devices')
+    .update({ site_id: siteId, site_source: 'manual', reviewed_at: new Date().toISOString() })
+    .eq('company_id', session.company.id)
+    .eq('id', Number(id))
+  if (error) return { ok: false, error: 'Could not save: ' + error.message }
+  await syncHelpItems(session.company.id)
+  revalidatePath(DEVICES)
+  return { ok: true, message: 'Saved.' }
+}
+
+/** Newly discovered equipment a person has looked at. */
+export async function markReviewed(ids: number[]): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const list = ids.map(Number).filter(Number.isInteger).slice(0, 1000)
+  if (list.length === 0) return { ok: true }
+  await tenantClient()
+    .from('network_devices')
+    .update({ reviewed_at: new Date().toISOString() })
+    .eq('company_id', session.company.id)
+    .in('id', list)
+  revalidatePath(DEVICES)
+  return { ok: true, message: list.length === 1 ? 'Marked as reviewed.' : list.length + ' marked as reviewed.' }
+}

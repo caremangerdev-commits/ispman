@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { getSchemaCapabilities } from '@/lib/schema'
 import { pollTargetsAllCompanies } from '@/lib/data/router-logins'
 import { autoDiscover } from '@/lib/network/discover'
+import { failStaleJobs } from '@/lib/network/discovery-job'
 import { watchDevices } from '@/lib/network/watch'
 import { watchOlts } from '@/lib/olt/watch'
 import { pollUsage } from '@/lib/usage/poll'
@@ -92,6 +93,8 @@ export async function POST(req: NextRequest) {
     } catch (err) {
       console.error('[device-watch] pass failed:', err instanceof Error ? err.message : String(err))
     }
+    // Scans lost to a restart end as "could not finish" rather than spin forever.
+    await failStaleJobs().catch(() => {})
     // Customer radios found and tied to their customers, every half hour:
     // reading three tables per router is cheap, but there is no need to do it
     // on every five-minute tick.

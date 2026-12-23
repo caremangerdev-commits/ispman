@@ -109,3 +109,103 @@ Generic silhouettes only when the model is unknown.
 
 Each phase: screenshots to ChatGPT in the same chat for review before it is
 called done.
+
+---
+
+# Phase 2–3 specs and the OLT configuration track (ChatGPT, 23 Dec 2026)
+
+ChatGPT leads the design (owner, 23 Dec). Summary of what was agreed; build to it.
+
+## Outlines (fallback pictures)
+Keep the style. Changes: no status light baked into any outline (status is
+always live); backhaul = two facing radios with a link; OLT = round optical
+ports on the cards; ONU without antennas. Must read at 32, 48 and 96 px.
+
+## Phase 2 — discovery
+One engine, many entry points: Overview (button, status, Needs your help
+rail), Devices (results, history), Sites (this site), Routers (through this
+router), equipment panel (retry identification, test access).
+
+Engine order: read routers → neighbours, routes, ARP, DHCP, bridges, VLANs →
+match against known equipment → identify new → read reachable radios,
+switches, OLTs → connections → check access and make help items. Active
+probing only on approved management ranges.
+
+Screens:
+1. Start (modal): "Discover your network" / "Find equipment, identify models
+   and learn how your network is connected." Checks: N routers available, N
+   approved management networks, "No equipment settings will be changed".
+   Where: All connected routers (recommended) / A specific router. Advanced
+   options folded. Button: Start discovery.
+2. Progress: "Discovering your network", started X ago, live counts (devices
+   found, identified, connections found), stages Reading your routers /
+   Finding equipment / Identifying equipment models / Mapping connections /
+   Checking management access, each Waiting / In progress / Complete. "You can
+   leave this page. Discovery will continue in the background." Stop
+   discovery / Continue working. No percentage.
+   States: Queued "Discovery is waiting to start", Running "Discovering your
+   network", Completed "Discovery complete", Partial "Discovery complete —
+   some equipment could not be reached", Failed "Discovery could not finish",
+   Cancelled "Discovery stopped". Keep observations from stopped/failed runs.
+3. Results: "Discovery complete", N routers checked, counts (equipment found,
+   new, already known, need your help), What ISPMan learned (models
+   identified, connections found, connections need review). Buttons: Review
+   new equipment / View network map. Lives under Devices → Discovery history.
+   Safe facts update by themselves (last seen, verified model, addresses);
+   never overwrite sites, confirmed connections, access settings or identity.
+
+Needs your help: permanent, one item per device per problem, evidence updated
+until resolved, never duplicated per scan; every fix has "Do this later".
+Overview rail shows top five groups; Devices → Needs help shows all.
+Problems → fix → button: downstream router found → connect it → Connect
+router; login required → choose or enter, test → Test and save; unreachable →
+choose router and address, test → Test connection; unknown model → hints,
+catalogue search, type → Confirm equipment; possible duplicate → side by side
+→ Merge devices; unverified connection → confirm/correct → Confirm
+connection; conflicting connection → "Has X moved?" current vs new, "Your
+existing connection has not been changed." Keep existing / Correct manually /
+Decide later; missing site → Assign site.
+
+Acceptance before Phase 3: runs after the browser closes; same device via
+several routers not duplicated; overlapping private ranges not merged;
+downstream routers offered for setup; confirmed links survive rescans; one
+persistent review item per conflict; partial scans keep observations; unknown
+gear gets the right outline; access paths testable alone; billing untouched.
+
+## Phase 3 — Devices page and the one equipment panel
+Devices: header counts (equipment, online, offline, need help); tabs
+Inventory / Newly discovered / Needs help / Discovery history / Ignored;
+search; filters Infrastructure|Customer, type, site, status. Table: Device
+(thumb, name, maker+model), Type, Site, Address, Status (online, offline,
+unchecked, stale, setup required), Last checked, actions menu. MAC, firmware,
+serial live in the panel. Bulk: site, type, approve, monitor, ignore.
+Panel: right drawer 480–560 px (full screen on phone), same everywhere.
+Header: name, maker+model, status, type · site, address; buttons Manage
+device / Show on map / Refresh. Tabs Overview / Connections / Access /
+History. Wording: neighbour → "Equipment reported this connection"; bridge
+host → "Equipment was seen through this port"; manual → "Confirmed by you";
+confirmed → "Confirmed connection"; inferred → "Possible connection";
+unknown → "Connection not yet known"; conflict → "Connection needs review";
+management path → "How ISPMan reaches this device"; sightings → "Where this
+equipment has been seen". Technical details folded. Access (management
+path) and Connections (physical) are separate tabs.
+
+## OLT configuration track (parallel)
+Brands first: Huawei, ZTE, V-SOL, C-Data. One interface, per-brand adapters:
+readConfiguration, getCapabilities, validateChange, generateCommands,
+createBackup, applyChange, verifyChange, generateRollback, saveConfiguration.
+Capabilities by maker, model, firmware and installed hardware.
+OLT tabs: Overview, ONUs, Cards & Ports, Uplinks & VLANs, Service Profiles,
+Outages, Backups, Tools, Settings.
+Every change: read current → validate → preview (plain summary + exact
+commands) → backup → apply → verify → save + audit. Risk levels read-only /
+low / moderate / high (admin approval, impact preview) / critical
+(maintenance window, recovery path). One job per OLT at a time; recheck
+before apply; abort if backup fails; no secrets in previews or logs; never
+blindly retry after a timeout; stop dependents on failure. No promise of
+universal undo: Undo available / Recovery required / Manual recovery required.
+Profiles: show how many ONUs use one; offer "Create a copy"; ISPMan plans map
+to brand-specific profiles. Firmware upgrades later, not first release.
+Stages: A adapter + safety engine; B read and compare; C ONU daily operations;
+D profiles, uplinks, VLANs; E initial setup and bulk; F migration and recovery.
+Start with an audit of the existing brand adapters and firmware versions.
