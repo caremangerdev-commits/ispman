@@ -231,6 +231,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   const [nodesState, setNodesState, onNodesChange] = useNodesState<Node>([])
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const moved = useRef(new Map<string, { x: number; y: number }>())
+  const fitted = useRef<string | null>(null)
 
   // Remembered per browser: the rail folded away; the legend after a first visit.
   useEffect(() => {
@@ -311,9 +312,16 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
     }
     // The canvas owns positions while someone drags; this runs when the
     // inputs change, not on every drag.
-    const t = setTimeout(() => setNodesState(next), 0)
+    const t = setTimeout(() => {
+      setNodesState(next)
+      // Fit once the real nodes are in (fitView on mount only sees an empty map), and on a view change.
+      if (fitted.current !== view) {
+        fitted.current = view
+        setTimeout(() => flow.fitView({ padding: 0.08, duration: 0 }), 30)
+      }
+    }, 0)
     return () => clearTimeout(t)
-  }, [layout, view, visible, offlineOnly, search, highlight, editing, data.sites, setNodesState])
+  }, [layout, view, visible, offlineOnly, search, highlight, editing, data.sites, setNodesState, flow])
 
   const edges: Edge[] = useMemo(() => {
     const list = [...data.edges, ...(showAccess ? data.access : [])].filter((e) => showCustomers || !e.target.startsWith('group-'))
