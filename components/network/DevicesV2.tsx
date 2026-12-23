@@ -77,6 +77,7 @@ export function DevicesV2({
   const [status, setStatus] = useState('')
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [open, setOpen] = useState<InventoryRow | null>(null)
+  const [startOpen, setStartOpen] = useState(false)
   const [msg, setMsg] = useState<DiscoveryResult | null>(null)
   const [pending, start] = useTransition()
 
@@ -87,6 +88,8 @@ export function DevicesV2({
   const online = rows.filter((r) => !isCustomer(r) && r.status === 'up').length
   const offline = rows.filter((r) => !isCustomer(r) && r.status === 'down').length
   const infra = rows.filter((r) => !isCustomer(r)).length
+  const customerCount = rows.length - infra
+  const unchecked = infra - online - offline
 
   const shown = (tab === 'new' ? newRows : rows.filter((r) => (scope === 'customer' ? isCustomer(r) : !isCustomer(r)))).filter((r) => {
     if (kind && r.kind !== kind) return false
@@ -128,23 +131,30 @@ export function DevicesV2({
           <h1 className="text-2xl font-bold tracking-tight text-white">Devices</h1>
           <p className="text-sm text-gray-400">Manage equipment across your network.</p>
         </div>
+        {canManage ? <button type="button" className={primary + ' px-4 py-2 text-sm'} onClick={() => setStartOpen(true)}>Discover devices</button> : null}
       </header>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {[
-          { n: infra, l: 'Equipment' },
-          { n: online, l: 'Online', c: 'text-emerald-300' },
-          { n: offline, l: 'Offline', c: offline ? 'text-red-300' : '' },
-          { n: openHelp, l: 'Need help', c: openHelp ? 'text-amber-300' : '' },
+          { n: infra, l: 'Infrastructure', c: '', go: () => { setTab('inventory'); setScope('infrastructure'); setStatus('') } },
+          { n: online, l: 'Online', c: 'text-emerald-300', go: () => { setTab('inventory'); setScope('infrastructure'); setStatus('Online') } },
+          { n: offline, l: 'Offline', c: offline ? 'text-red-300' : '', go: () => { setTab('inventory'); setScope('infrastructure'); setStatus('Offline') } },
+          { n: unchecked, l: 'Not checked', c: '', go: () => { setTab('inventory'); setScope('infrastructure'); setStatus('Not checked') } },
+          { n: openHelp, l: 'Needs help', c: openHelp ? 'text-amber-300' : '', go: () => setTab('help') },
         ].map((x) => (
-          <div key={x.l} className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-3">
-            <div className={'text-2xl font-semibold tabular-nums text-white ' + (x.c ?? '')}>{x.n}</div>
+          <button key={x.l} type="button" onClick={() => { x.go(); setPicked(new Set()) }} className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-3 text-left transition hover:border-gray-600">
+            <div className={'text-2xl font-semibold tabular-nums text-white ' + x.c}>{x.n}</div>
             <div className="text-xs text-gray-400">{x.l}</div>
-          </div>
+          </button>
         ))}
       </div>
 
-      <DiscoveryPanel latest={latest} routers={routers} help={help} sites={sites} canManage={canManage} demo={demo} showHelp={false} onReviewHelp={() => { setTab('help'); setPicked(new Set()) }} />
+      <DiscoveryPanel
+        latest={latest} routers={routers} help={help} sites={sites} canManage={canManage} demo={demo} showHelp={false}
+        onReviewHelp={() => { setTab('help'); setPicked(new Set()) }}
+        startOpen={startOpen} onStartOpen={setStartOpen}
+        breakdown={{ infrastructure: infra, customer: customerCount }}
+      />
 
       <nav className="flex gap-1 overflow-x-auto border-b border-gray-800" aria-label="Device lists">
         {tabs.map((x) => (
@@ -225,7 +235,7 @@ export function DevicesV2({
                     <th className="px-3 py-2 font-medium">{scope === 'customer' && tab === 'inventory' ? 'Customer' : 'Site'}</th>
                     <th className="px-3 py-2 font-medium">Address</th>
                     <th className="px-3 py-2 font-medium">Status</th>
-                    <th className="px-3 py-2 font-medium">Since</th>
+                    <th className="px-3 py-2 font-medium">Status since</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-800">
@@ -241,8 +251,10 @@ export function DevicesV2({
                         ) : null}
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-3">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={pic.src} alt="" className="h-9 w-12 shrink-0 object-contain" loading="lazy" />
+                            <span className="flex h-10 w-12 shrink-0 items-center justify-center rounded-md bg-white/90 p-1">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={pic.src} alt="" className="max-h-full max-w-full object-contain" loading="lazy" />
+                            </span>
                             <div className="min-w-0">
                               <p className="truncate font-medium text-gray-100">{r.name}</p>
                               <p className="truncate text-xs text-gray-500">{[r.brand, r.model].filter(Boolean).join(' ') || 'Model not identified'}</p>
@@ -271,7 +283,9 @@ export function DevicesV2({
       <EquipmentPanel
         target={open ? { type: open.place.table, id: open.place.id } : null}
         status={open ? (open.status === 'up' ? 'online' : open.status === 'down' ? 'offline' : 'unchecked') : undefined}
+        metrics={open?.snmp?.reading ?? null}
         onClose={() => setOpen(null)}
+        onDiscover={canManage ? () => { setOpen(null); setStartOpen(true) } : undefined}
       />
     </div>
   )

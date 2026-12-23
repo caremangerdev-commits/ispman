@@ -242,3 +242,47 @@ Gaps against the spec, in build order:
 6. New-OLT guided setup and bulk configuration.
 Huawei, V-SOL and C-Data writes stay off per OLT until tested on a real unit
 with the owner's go-ahead (no test units of those brands yet).
+
+## ChatGPT review of Phase 3 (23 Dec): 8.5/10, Phase 4 and OLT Stage A approved
+Phase 3 fixes: KPI numbers coloured (online green, offline red, help amber,
+total neutral) and clickable as filters; add "Not checked"; total labelled
+Infrastructure; discovery summary shows the split ("33 devices · 13
+infrastructure · 20 customer devices"); pictures in a 48×40 contrasting box;
+"Since" → "Status since"; Discover devices always in the page header.
+Panel: ~100 px picture, type metrics row (stations, uptime, down, up) with
+"Live measurements are not available" when none; Manage device; Show on map
+once Phase 4 exists; no blank tab — empty Connections says "Connections not
+yet known / ISPMan has not confirmed how this equipment is connected to your
+network." with Add connection and Discover again; missing connection never
+read as disconnected.
+
+Phase 4 first release (a visualisation and correction tool, not
+configuration): Overview = the map; header counts (equipment, known
+connections, routers to connect, last scan); views Topology / By site
+(Geographic later); Needs your help rail. Nodes: picture, name, model,
+status, one metric (router traffic, switch active ports, OLT ONUs
+online/authorised, AP stations, backhaul signal, site online/total); click
+opens the one equipment panel. Lines: solid confirmed, dashed possible, amber
+on conflict, wireless symbol on wireless, no line when unknown, management
+paths as a separate optional overlay; never draw an ARP/DHCP sighting as a
+physical link; clicking a line shows evidence, ports, confidence, last
+checked, confirm/correct. Scale: infrastructure by default, customer gear
+collapsed into groups, sites collapsible, offline-only filter, search focuses
+a node, node positions kept across scans, layout recalculated only on request
+or for new nodes, ELK off the main thread. Unmapped equipment area for gear
+with no known connection. Phones: full-screen map plus a list view.
+Later: geographic map, live traffic on links, outage impact, configuration
+from the canvas.
+
+OLT order (revised): A shared safety engine (built and proven on ZTE first,
+every existing write routed through it); B read and compare configs, model
+and firmware capability detection; C daily ONU operations; D profiles with
+usage counts; E uplinks and VLANs for Huawei/V-SOL/C-Data; F new-OLT setup;
+G advanced recovery. Release per brand/model/firmware as each is tested.
+Safety engine adds: per-OLT lock; stale-plan protection (regenerate if the
+OLT changed after preview); backup verified readable before going on;
+execution journal (succeeded / failed / uncertain per command); read state
+before any retry after a timeout; verify config and service; decide whether
+rollback is safe before trying; after a server restart, recover jobs without
+replaying commands. Capability states shown per OLT: supported and tested,
+read-only, untested, not supported by ISPMan, not supported by the hardware.

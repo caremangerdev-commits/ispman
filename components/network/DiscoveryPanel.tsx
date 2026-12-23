@@ -74,7 +74,7 @@ const readDismissed = () => {
 }
 
 export function DiscoveryPanel({
-  latest, routers, help, sites, canManage, demo = false, showHelp = true, onReviewHelp,
+  latest, routers, help, sites, canManage, demo = false, showHelp = true, onReviewHelp, startOpen, onStartOpen, breakdown,
 }: {
   latest: DiscoveryJob | null
   routers: { id: number; name: string }[]
@@ -86,10 +86,18 @@ export function DiscoveryPanel({
   showHelp?: boolean
   /** "Review network issues" on a page with tabs: switch to the help tab. */
   onReviewHelp?: () => void
+  /** When the page has its own Discover devices button in its header. */
+  startOpen?: boolean
+  onStartOpen?: (open: boolean) => void
+  /** Equipment on the list, split, for the one-line summary. */
+  breakdown?: { infrastructure: number; customer: number }
 }) {
   const router = useRouter()
   const [job, setJob] = useState<DiscoveryJob | null>(latest)
-  const [starting, setStarting] = useState(false)
+  const [startingOwn, setStartingOwn] = useState(false)
+  const controlled = onStartOpen !== undefined
+  const starting = controlled ? Boolean(startOpen) : startingOwn
+  const setStarting = (v: boolean) => (controlled ? onStartOpen!(v) : setStartingOwn(v))
   const [collapsed, setCollapsed] = useState(false)
   const [dismissed, setDismissed] = useState(0)
   const [msg, setMsg] = useState<string | null>(null)
@@ -124,7 +132,7 @@ export function DiscoveryPanel({
       {running ? (
         <Progress job={job} demo={demo} collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} onStop={() => start(async () => { await stopDiscovery(job.id) })} canManage={canManage} pending={pending} />
       ) : showResults ? (
-        <Results job={job} demo={demo} openHelp={help.filter((h) => h.status === 'open').length} onDone={dismiss} onReviewHelp={onReviewHelp} />
+        <Results job={job} demo={demo} openHelp={help.filter((h) => h.status === 'open').length} onDone={dismiss} onReviewHelp={onReviewHelp} breakdown={breakdown} />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-800 bg-gray-900 px-4 py-3">
           <div className="min-w-0">
@@ -132,7 +140,9 @@ export function DiscoveryPanel({
               <>
                 <p className="text-sm font-medium text-white">Last discovery {job.status === 'failed' ? 'could not finish' : job.status === 'cancelled' ? 'was stopped' : 'completed'}</p>
                 <p className="text-xs text-gray-400">
-                  {when(job.finishedAt ?? job.createdAt)} · {job.counts.found ?? 0} devices found · {job.counts.added ? job.counts.added + ' new' : 'No new equipment'}
+                  {when(job.finishedAt ?? job.createdAt)} · {job.counts.found ?? 0} devices
+                  {breakdown ? ' · ' + breakdown.infrastructure + ' infrastructure · ' + breakdown.customer + ' customer devices' : ''}
+                  {' · '}{job.counts.added ? job.counts.added + ' new' : 'No new equipment'}
                   {' · '}
                   <button type="button" className="text-blue-400 hover:underline" onClick={() => { setDismissed(0); try { localStorage.removeItem(DISMISS_KEY) } catch { /* fine */ } }}>View results</button>
                 </p>
@@ -144,7 +154,7 @@ export function DiscoveryPanel({
               </>
             )}
           </div>
-          {canManage ? <button type="button" className={primary} onClick={() => setStarting(true)}>Discover devices</button> : null}
+          {canManage && !controlled ? <button type="button" className={primary} onClick={() => setStarting(true)}>Discover devices</button> : null}
         </div>
       )}
 
@@ -293,7 +303,7 @@ function Progress({
   )
 }
 
-function Results({ job, demo, openHelp, onDone, onReviewHelp }: { job: DiscoveryJob; demo: boolean; openHelp: number; onDone: () => void; onReviewHelp?: () => void }) {
+function Results({ job, demo, openHelp, onDone, onReviewHelp, breakdown }: { job: DiscoveryJob; demo: boolean; openHelp: number; onDone: () => void; onReviewHelp?: () => void; breakdown?: { infrastructure: number; customer: number } }) {
   const bad = job.status === 'failed' || job.status === 'cancelled'
   const added = job.counts.added ?? 0
   return (
@@ -321,6 +331,7 @@ function Results({ job, demo, openHelp, onDone, onReviewHelp }: { job: Discovery
           <div className="mt-3 text-xs">
             <p className="font-medium text-gray-200">What ISPMan learned</p>
             <ul className="mt-1 space-y-0.5 text-gray-400">
+              {breakdown ? <li>{breakdown.infrastructure} infrastructure · {breakdown.customer} customer devices on the list</li> : null}
               <li>{job.counts.identified ?? 0} equipment models identified</li>
               <li>{job.counts.connections ?? 0} network connections found</li>
               {job.counts.review ? <li className="text-amber-300">{job.counts.review} existing connections need review</li> : null}
