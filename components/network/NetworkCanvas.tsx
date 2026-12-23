@@ -319,10 +319,11 @@ function netName(part: NetPart, data: NetworkMapData): string {
 
 /** The heading over one network: its name, size and health. */
 function NetLabelNode({ data }: NodeProps<Node<{ name: string; count: number; offline: number; unchecked: number }>>) {
+  const far = useViewportStore((s) => zoomLevel(s.transform[2]) === 0)
   return (
     <div className="pointer-events-none select-none">
-      <p className="text-base font-semibold text-gray-100">{data.name}</p>
-      <p className="text-xs text-gray-400">
+      <p className={(far ? 'text-3xl' : 'text-base') + ' font-semibold text-gray-100'}>{data.name}</p>
+      <p className={(far ? 'text-xl' : 'text-xs') + ' text-gray-400'}>
         {data.count} pieces of equipment
         {data.offline ? <span className="text-red-300">, {data.offline} offline</span> : null}
         {data.unchecked ? ', ' + data.unchecked + ' not checked' : ''}
