@@ -274,11 +274,22 @@ export function RouterLive({ tunnelId, children }: { tunnelId: number; children?
         {/* A board with two power supplies reports their state, not a voltage.
             Show whichever this router actually has. */}
         {last.voltage === null && last.power.length ? (
+          // Many ISPs plug in only one of the two supplies (owner, 23 Dec 2026:
+          // "those come with two, and I just use one"). The router cannot tell
+          // an unplugged supply from a dead one, so one working supply is shown
+          // plainly as "1 of 2 in use", not as a fault. Only no working supply
+          // reported at all is a warning.
           <Plain
             name="Power"
-            value={last.power.every((p) => p.state === 'ok') ? 'All OK' : last.power.filter((p) => p.state !== 'ok').map((p) => p.name).join(', ') + ' fault'}
-            sub={last.power.map((p) => p.name + ' ' + p.state).join(' · ')}
-            warn={last.power.some((p) => p.state !== 'ok')}
+            value={
+              last.power.every((p) => p.state === 'ok')
+                ? 'All OK'
+                : last.power.some((p) => p.state === 'ok')
+                  ? last.power.filter((p) => p.state === 'ok').length + ' of ' + last.power.length + ' in use'
+                  : 'Check power'
+            }
+            sub={last.power.map((p) => p.name + (p.state === 'ok' ? ' on' : ' off')).join(' · ')}
+            warn={!last.power.some((p) => p.state === 'ok')}
           />
         ) : (
           <Plain name="Voltage" value={last.voltage === null ? '—' : last.voltage + ' V'} />
