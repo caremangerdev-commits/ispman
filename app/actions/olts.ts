@@ -988,6 +988,8 @@ export type OltChange = {
   risk?: string | null
   verify?: string | null
   error?: string | null
+  /** A cut-off change someone has looked at since. */
+  checked?: boolean
 }
 
 export type PlanResult = { ok: true; plan: OltChangePlan; risk?: string; riskLabel?: string } | { ok: false; error: string }
@@ -1113,7 +1115,11 @@ export async function applyOltChange(
   if (!clean) return { ok: false, error: 'Unknown change.' }
   // Through the safety engine (lib/olt/safety.ts): lock, plan again and
   // compare with what was approved, back up, run, read back, record.
-  const { safeChange } = await import('@/lib/olt/safety')
+  const { safeChange, riskOf } = await import('@/lib/olt/safety')
+  // A change that can cut ISPMan off the OLT needs an administrator, not just a second tick.
+  if (riskOf(clean) === 'critical' && !['super_admin', 'company_admin'].includes(session.profile.role)) {
+    return { ok: false, error: 'Only an administrator can make this change: it can cut ISPMan off from the OLT.' }
+  }
   const res = await safeChange({
     companyId: session.company.id,
     r: r as never,
@@ -1160,7 +1166,7 @@ export async function listOltChanges(oltId: number): Promise<{ ok: true; changes
   if (!can(session.profile.role, 'view_network_infrastructure')) return { ok: false, error: 'You do not have permission to see this.' }
   const read = (cols: string) =>
     tenantClient().from('olt_changes').select(cols).eq('company_id', session.company.id).eq('olt_id', Number(oltId)).order('made_at', { ascending: false }).limit(20)
-  let { data, error } = await read('id, made_at, made_by, summary, commands, undone_at, undo_of, status, recovery, risk, verify, error')
+  let { data, error } = await read('id, made_at, made_by, summary, commands, undone_at, undo_of, status, recovery, risk, verify, error, reconciled_at')
   if (error && error.code === '42703') ({ data, error } = await read('id, made_at, made_by, summary, commands, undone_at, undo_of'))
   if (error) return { ok: true, changes: [] }
   return {
@@ -1169,6 +1175,7 @@ export async function listOltChanges(oltId: number): Promise<{ ok: true; changes
       id: number; made_at: string; made_by: string | null; summary: string; commands: string[]
       undone_at: string | null; undo_of: number | null
       status?: string | null; recovery?: string | null; risk?: string | null; verify?: string | null; error?: string | null
+      reconciled_at?: string | null
     }[]).map((c) => ({
       id: c.id,
       madeAt: c.made_at,
@@ -1182,6 +1189,7 @@ export async function listOltChanges(oltId: number): Promise<{ ok: true; changes
       risk: c.risk ?? null,
       verify: c.verify ?? null,
       error: c.error ?? null,
+      checked: !!c.reconciled_at,
     })),
   }
 }
@@ -1192,15 +1200,28 @@ export async function undoOltChange(changeId: number): Promise<OltActionResult> 
   if (!session) return { ok: false, error: 'You do not have permission to change OLT settings.' }
   const { data } = await tenantClient()
     .from('olt_changes')
-    .select('id, olt_id, summary, undo, undone_at, undo_of')
+    .select('id, olt_id, summary, undo, undone_at, undo_of, made_at, change')
     .eq('company_id', session.company.id)
     .eq('id', Number(changeId))
     .maybeSingle()
-  const row = data as { id: number; olt_id: number; summary: string; undo: string[]; undone_at: string | null; undo_of: number | null } | null
+  const row = data as { id: number; olt_id: number; summary: string; undo: string[]; undone_at: string | null; undo_of: number | null; made_at: string; change: OltConfigChange | null } | null
   if (!row) return { ok: false, error: 'That change was not found.' }
   if (row.undone_at) return { ok: false, error: 'That change has already been undone.' }
   if (row.undo_of != null) return { ok: false, error: 'That was itself an undo. Make the change again instead.' }
   if (!row.undo?.length) return { ok: false, error: 'That change has no undo. Make the opposite change instead.' }
+  // A later change on the same OLT may depend on this one: undo newest first.
+  const { data: later } = await tenantClient()
+    .from('olt_changes')
+    .select('summary')
+    .eq('company_id', session.company.id)
+    .eq('olt_id', row.olt_id)
+    .gt('made_at', row.made_at)
+    .is('undone_at', null)
+    .is('undo_of', null)
+    .in('status', ['done'])
+    .limit(1)
+  const newer = ((later ?? []) as { summary: string }[])[0]
+  if (newer) return { ok: false, error: 'A later change ("' + newer.summary + '") was made on this OLT. Undo that first, or make the opposite change by hand.' }
 
   const got = await reachForChange(row.olt_id, true)
   if ('error' in got) return { ok: false, error: got.error as string }
@@ -1210,7 +1231,7 @@ export async function undoOltChange(changeId: number): Promise<OltActionResult> 
     companyId: session.company.id,
     r: r as never,
     by: session.profile.email,
-    undo: { of: row.id, summary: row.summary, commands: row.undo },
+    undo: { of: row.id, summary: row.summary, commands: row.undo, change: row.change ?? null },
   })
   if (res.ok) await tenantClient().from('olt_changes').update({ undone_at: new Date().toISOString() }).eq('id', row.id)
   await logEvent({
@@ -1221,6 +1242,27 @@ export async function undoOltChange(changeId: number): Promise<OltActionResult> 
   await connect(session.company.id, r.olt.id).catch(() => {})
   revalidatePath(PATH + '/' + r.olt.id)
   return res.ok ? { ok: true, message: 'Undone: ' + row.summary + '. A backup was taken just before.' } : { ok: false, error: res.error }
+}
+
+/**
+ * A change that was cut off part way blocks further changes on its OLT until
+ * someone has looked at the OLT and says so here. Nothing is run.
+ */
+export async function markOltChangeChecked(changeId: number): Promise<OltActionResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to change OLT settings.' }
+  const { data, error } = await tenantClient()
+    .from('olt_changes')
+    .update({ reconciled_at: new Date().toISOString(), reconciled_by: session.profile.email })
+    .eq('company_id', session.company.id)
+    .eq('id', Number(changeId))
+    .in('status', ['uncertain', 'backing_up', 'applying', 'verifying', 'failed'])
+    .select('olt_id, summary')
+  if (error || !data?.length) return { ok: false, error: 'That change was not found, or does not need checking.' }
+  const row = data[0] as { olt_id: number; summary: string }
+  await logEvent({ type: 'olt_change_checked', tag: '[olt]', details: 'Checked after interruption: ' + row.summary + ' | by=' + session.profile.email })
+  revalidatePath(PATH + '/' + row.olt_id)
+  return { ok: true, message: 'Marked checked. Changes can be made on this OLT again.' }
 }
 
 /* -------------------------------------------------------------------------- */

@@ -24,6 +24,14 @@ import { createAdminClient } from '@/lib/supabase/admin'
  *
  * A change cut off by a server restart is marked "uncertain" and checked by
  * reading the OLT, never by running its commands again (recoverInterrupted).
+ * Until a person marks it checked, no further change runs on that OLT.
+ *
+ * The five failure cases (ChatGPT, 23 Dec 2026): a crash holding the lock
+ * (blocked until checked); a lost reply (read back, never retried); a change
+ * made on the OLT by hand (approved plan refused); customers dropping after a
+ * change that "worked" (ONUs online before and after, reported as a failure);
+ * undo after a later change (refused, and planned fresh from the OLT's
+ * current state where the change can be reversed by kind).
  */
 
 export type Risk = 'low' | 'moderate' | 'high' | 'critical'
@@ -121,6 +129,33 @@ export function changeVisible(info: OltInfo, change: OltConfigChange): boolean |
   }
 }
 
+/** The opposite change, where it can be worked out from the change alone. */
+export function inverseOf(c: OltConfigChange): OltConfigChange | null {
+  switch (c.kind) {
+    case 'vlan-add': return { kind: 'vlan-remove', vlan: c.vlan }
+    case 'uplink-vlan-add': return { kind: 'uplink-vlan-remove', port: c.port, vlan: c.vlan }
+    case 'pon-enable': return { kind: 'pon-disable', port: c.port }
+    case 'pon-disable': return { kind: 'pon-enable', port: c.port }
+    case 'speed-add': return { kind: 'speed-remove', direction: c.direction, name: c.name }
+    default: return null // needs the value before the change: the stored undo commands are used
+  }
+}
+
+const onlineOnus = (info: OltInfo) => (info.onus ? Math.max(0, info.onus.authorised - info.onus.offline) : null)
+
+/** A change cut off part way that nobody has checked yet: blocks writes on that OLT. */
+export async function uncheckedChange(oltId: number): Promise<{ id: number; summary: string } | null> {
+  const { data } = await db()
+    .from('olt_changes')
+    .select('id, summary')
+    .eq('olt_id', oltId)
+    .or('status.in.(uncertain,backing_up,applying,verifying),and(status.eq.failed,recovery.neq.nothing_changed)')
+    .is('reconciled_at', null)
+    .order('made_at', { ascending: false })
+    .limit(1)
+  return ((data ?? []) as { id: number; summary: string }[])[0] ?? null
+}
+
 export type SafeResult =
   | { ok: true; changeId: number; summary: string; verified: boolean | 'unknown'; recovery: Recovery }
   | { ok: false; error: string; changeId?: number; recovery?: Recovery; replan?: OltChangePlan }
@@ -140,7 +175,7 @@ export async function safeChange(input: {
   by: string | null
   change?: OltConfigChange
   approved?: string[] | null
-  undo?: { of: number; summary: string; commands: string[] }
+  undo?: { of: number; summary: string; commands: string[]; change: OltConfigChange | null }
 }): Promise<SafeResult> {
   const { companyId, r, by } = input
   const holder = 'change-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
@@ -152,26 +187,51 @@ export async function safeChange(input: {
   if (!(await lock(companyId, r.olt.id, holder))) {
     return { ok: false, error: 'Another change is being made on this OLT. Try again in a moment.' }
   }
+  const stuck = await uncheckedChange(r.olt.id)
+  if (stuck) {
+    await unlock(r.olt.id, holder)
+    return {
+      ok: false,
+      error: 'An earlier change ("' + stuck.summary + '") was cut off part way and has not been checked. ' +
+        'Look at the OLT, then mark it checked under History. Nothing was run.',
+    }
+  }
   let changeId: number | undefined
   let ran = false
   try {
     // 2. Plan from the OLT as it is now.
+    let before: OltInfo | null = null
+    try { before = await r.driver.inspect(r.target, r.login) } catch { before = null }
     let plan: OltChangePlan
+    let change: OltConfigChange | null = input.change ?? null
     if (input.undo) {
-      plan = { summary: 'Undid: ' + input.undo.summary, commands: input.undo.commands, undo: [] }
+      // Undo: only while the OLT still shows the change, planned fresh where possible.
+      const was = input.undo.change
+      if (was && before && changeVisible(before, was) === false) {
+        return { ok: false, error: 'The OLT no longer has this change (it was altered since). Nothing was run.' }
+      }
+      const inv = was ? inverseOf(was) : null
+      if (inv) {
+        const fresh = await r.driver.planChange!(r.target, r.login, inv)
+        plan = { summary: 'Undid: ' + input.undo.summary, commands: fresh.commands, undo: fresh.undo }
+        change = inv
+      } else {
+        plan = { summary: 'Undid: ' + input.undo.summary, commands: input.undo.commands, undo: [] }
+      }
     } else {
       plan = await r.driver.planChange!(r.target, r.login, input.change!)
       if (input.approved && !same(input.approved, plan.commands)) {
         return { ok: false, error: 'The OLT changed since you looked. Nothing was run. Check the new commands and approve again.', replan: plan }
       }
     }
-    const risk: Risk = input.change ? riskOf(input.change) : 'moderate'
+    const onusBefore = before ? onlineOnus(before) : null
+    const risk: Risk = change ? riskOf(change) : 'moderate'
 
     const { data: row, error: rowErr } = await db()
       .from('olt_changes')
       .insert({
         company_id: companyId, olt_id: r.olt.id, made_by: by, summary: plan.summary, commands: plan.commands, undo: plan.undo,
-        undo_of: input.undo?.of ?? null, status: 'backing_up', risk,
+        undo_of: input.undo?.of ?? null, status: 'backing_up', risk, change, onus_before: onusBefore,
       })
       .select('id')
       .single()
@@ -207,15 +267,20 @@ export async function safeChange(input: {
     // 5. Read back.
     await step({ status: 'verifying' })
     let verified: boolean | 'unknown' = 'unknown'
+    let onusAfter: number | null = null
     try {
       const info = await r.driver.inspect(r.target, r.login)
-      verified = input.change ? changeVisible(info, input.change) : 'unknown'
+      verified = change ? changeVisible(info, change) : 'unknown'
+      onusAfter = onlineOnus(info)
     } catch {
       verified = 'unknown'
     }
+    // Customers dropping is a failure even when the setting took.
+    const dropped = onusBefore != null && onusAfter != null ? onusBefore - onusAfter : 0
+    const lostService = dropped >= Math.max(3, Math.ceil((onusBefore ?? 0) * 0.05))
 
     // 6. What can be done next.
-    const touchesMgmt = input.change ? TOUCHES_MANAGEMENT.has(input.change.kind) : false
+    const touchesMgmt = change ? TOUCHES_MANAGEMENT.has(change.kind) : false
     let recovery: Recovery
     let status: 'done' | 'failed' | 'uncertain'
     if (!runError && verified !== false) {
@@ -228,11 +293,17 @@ export async function safeChange(input: {
       status = runError && verified === 'unknown' ? 'uncertain' : 'failed'
       recovery = touchesMgmt ? 'manual_recovery' : 'recovery_required'
     }
-    await step({
-      status, recovery,
-      verify: verified === true ? 'The OLT shows the change.' : verified === false ? 'The OLT does not show the change.' : 'Could not be checked from a reading.',
-      finished_at: new Date().toISOString(),
-    })
+    const verifyText =
+      (verified === true ? 'The OLT shows the change.' : verified === false ? 'The OLT does not show the change.' : 'Could not be checked from a reading.') +
+      (lostService ? ' ONUs online fell from ' + onusBefore + ' to ' + onusAfter + ' right after.' : '')
+    await step({ status, recovery, verify: verifyText, onus_after: onusAfter, finished_at: new Date().toISOString() })
+    if (status === 'done' && lostService) {
+      return {
+        ok: false, changeId, recovery,
+        error: 'The change was made, but ONUs online fell from ' + onusBefore + ' to ' + onusAfter + ' right after. ' +
+          (recovery === 'undo_available' ? 'Undo it under History if this is the cause.' : 'Restore the backup taken just before if this is the cause.'),
+      }
+    }
     if (status === 'done') return { ok: true, changeId, summary: plan.summary, verified, recovery }
     return {
       ok: false, changeId, recovery,

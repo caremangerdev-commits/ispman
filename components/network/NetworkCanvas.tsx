@@ -33,7 +33,7 @@ import type { MapEdge, MapNode, NetworkMapData } from '@/lib/network/map-data'
  */
 
 const NODE_W = 216
-const NODE_H = 112
+const NODE_H = 128
 const elk = new ELK()
 
 const STATUS: Record<MapNode['status'], { label: string; dot: string; text: string }> = {
@@ -87,7 +87,7 @@ function EquipNode({ data, selected }: NodeProps<Node<EquipData>>) {
         // Far away: only what can still be read.
         <div className="flex items-center gap-2.5 px-3 py-3">
           <span className={'h-3.5 w-3.5 shrink-0 rounded-full ' + st.dot} />
-          <span className="truncate text-lg font-semibold text-gray-100">{data.name}</span>
+          <span title={data.name} className="truncate text-lg font-semibold text-gray-100">{data.name}</span>
         </div>
       ) : (
         <div className="p-2.5">
@@ -97,15 +97,15 @@ function EquipNode({ data, selected }: NodeProps<Node<EquipData>>) {
           </div>
           {wide ? (
             <>
-              <span className="mt-1.5 flex h-10 items-center justify-center rounded-md bg-white/90 px-2 py-1">{pic}</span>
-              <span className="mt-1.5 block truncate text-[13px] font-semibold leading-tight text-gray-100">{data.name}</span>
+              <span className="mt-1.5 flex h-14 items-center justify-center rounded-md bg-white/90 p-1.5">{pic}</span>
+              <span title={data.name} className="mt-1.5 line-clamp-2 text-[13px] font-semibold leading-tight text-gray-100">{data.name}</span>
               <span className="block truncate text-[11px] text-gray-400">{data.model ?? 'Model not identified'}</span>
             </>
           ) : (
             <div className="mt-1.5 flex items-center gap-2.5">
               <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-white/90 p-1">{pic}</span>
               <span className="min-w-0">
-                <span className="block truncate text-[13px] font-semibold leading-tight text-gray-100">{data.name}</span>
+                <span title={data.name} className="line-clamp-2 text-[13px] font-semibold leading-tight text-gray-100">{data.name}</span>
                 <span className="block truncate text-[11px] text-gray-400">{data.model ?? 'Model not identified'}</span>
               </span>
             </div>
@@ -242,7 +242,15 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
     return () => clearTimeout(t)
   }, [])
 
-  const visible = useMemo(() => data.nodes.filter((n) => showCustomers || n.type !== 'group'), [data.nodes, showCustomers])
+  // Equipment with no known connection sits in a drawer under the map, so it
+  // does not shrink the map's first view; in Edit map it joins the canvas to
+  // be connected (ChatGPT, 23 Dec).
+  const visible = useMemo(
+    () => data.nodes.filter((n) => (showCustomers || n.type !== 'group') && (n.connected || editing || view === 'site')),
+    [data.nodes, showCustomers, editing, view]
+  )
+  const loose = useMemo(() => data.nodes.filter((n) => !n.connected && n.type !== 'group'), [data.nodes])
+  const [drawer, setDrawer] = useState(false)
 
   // Automatic layout, then the places people chose on top.
   useEffect(() => {
@@ -297,7 +305,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
       if (visible.some((n) => !n.connected) && layout.__unmapped) {
         next.push({
           id: '__unmapped', type: 'label', position: layout.__unmapped, draggable: false, selectable: false,
-          data: { text: 'Not yet connected on the map', sub: editing ? 'Drag from one piece of equipment to another to connect them.' : 'ISPMan has not confirmed how these are connected. Use Edit map to connect them.' },
+          data: { text: 'Not yet connected on the map', sub: 'Drag from one piece of equipment to another to connect them.' },
         })
       }
     }
@@ -370,7 +378,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
     return { p, n: t?.count ?? 0, keys: t?.keys ?? [] }
   }).filter((t) => t.n)
   const helpTotal = tasks.reduce((a, t) => a + t.n, 0)
-  const coverage = data.counts.equipment ? Math.round((data.counts.infraLinked / data.counts.equipment) * 100) : 0
+  const coverage = data.counts.equipment ? Math.round((data.counts.infraConfirmed / data.counts.equipment) * 100) : 0
   const manualPlaces = Object.keys(data.positions).length > 0
 
   const railBody = (
@@ -389,7 +397,10 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
             </button>
           ))}
         </div>
-        <p className="mt-3 text-[11px] text-gray-500">{data.counts.infraLinked} of {data.counts.equipment} pieces of equipment ({coverage}%) have a known connection.</p>
+        <p className="mt-3 text-[11px] text-gray-500">
+          Mapped: {data.counts.infraConfirmed} of {data.counts.equipment} confirmed ({coverage}%)
+          {data.counts.infraLinked > data.counts.infraConfirmed ? ', ' + (data.counts.infraLinked - data.counts.infraConfirmed) + ' more possible' : ''}.
+        </p>
       </div>
       <div className="rounded-xl border border-gray-800 bg-gray-900 p-4">
         <h2 className="text-sm font-semibold text-white">Needs your help</h2>
@@ -436,7 +447,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <h1 className="text-2xl font-bold tracking-tight text-white">Network Overview</h1>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs" aria-label="Network health">
+          <div className={'flex flex-wrap items-center gap-1.5 text-xs ' + (railOpen ? 'lg:hidden' : '')} aria-label="Network health">
             <span className="flex items-center gap-1.5 rounded-full bg-gray-900 px-2.5 py-1 text-gray-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />{health.online} online</span>
             <button type="button" onClick={() => setOfflineOnly((v) => !v)} aria-pressed={offlineOnly} className={'flex items-center gap-1.5 rounded-full px-2.5 py-1 ' + (offlineOnly ? 'bg-red-500/20 text-red-200' : 'bg-gray-900 text-gray-200 hover:bg-gray-800')}><span className="h-1.5 w-1.5 rounded-full bg-red-400" />{health.offline} offline</button>
             <span className="flex items-center gap-1.5 rounded-full bg-gray-900 px-2.5 py-1 text-gray-200"><span className="h-1.5 w-1.5 rounded-full bg-gray-400" />{health.unchecked} not checked</span>
@@ -519,6 +530,30 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
 
         {railOpen ? <aside className="hidden space-y-3 lg:block">{railBody}</aside> : null}
       </div>
+
+      {view === 'topology' && !editing && loose.length ? (
+        <section className="rounded-xl border border-gray-800 bg-gray-900">
+          <button type="button" onClick={() => setDrawer((v) => !v)} aria-expanded={drawer} className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm">
+            <span className="font-semibold text-gray-200">Not yet connected on the map ({loose.length})</span>
+            <span className="text-xs text-gray-400">{drawer ? 'Hide' : 'Show'}</span>
+          </button>
+          {drawer ? (
+            <div className="border-t border-gray-800 px-4 py-3">
+              <p className="mb-2 text-xs text-gray-500">ISPMan has not confirmed how these are connected.{canManage ? ' Use Edit map to connect them.' : ''}</p>
+              <ul className="flex flex-wrap gap-2">
+                {loose.map((n) => (
+                  <li key={n.key}>
+                    <button type="button" onClick={() => setOpen(n)} className="flex items-center gap-2 rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-1.5 text-xs text-gray-200 hover:border-gray-500">
+                      <span className={'h-1.5 w-1.5 rounded-full ' + STATUS[n.status].dot} />
+                      {n.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {helpSheet ? (
         <div className="fixed inset-0 z-50 flex items-end bg-black/50 lg:hidden" onMouseDown={(e) => e.target === e.currentTarget && setHelpSheet(false)}>

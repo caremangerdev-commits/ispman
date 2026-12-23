@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 
 import {
-  applyOltChange, listOltChanges, previewOltChange, setOltSettingsUnlocked, undoOltChange, type OltChange,
+  applyOltChange, listOltChanges, markOltChangeChecked, previewOltChange, setOltSettingsUnlocked, undoOltChange, type OltChange,
 } from '@/app/actions/olts'
 import { SavedSetups, SignalLevelsSection } from '@/components/network/OltSettingsExtra'
 import { oltFeatures, type SettingKind } from '@/lib/olt/features'
@@ -228,6 +228,14 @@ export function OltSettings({
       router.refresh()
       void loadChanges()
     }
+  }
+
+  const markChecked = async (c: OltChange) => {
+    setBusy('check' + c.id)
+    const res = await safe(() => markOltChangeChecked(c.id))
+    setBusy(null)
+    setNote(res.ok ? { ok: true, text: res.message } : { ok: false, text: res.error })
+    if (res.ok) void loadChanges()
   }
 
   const toggle = (key: string, prepare?: () => void) => {
@@ -707,6 +715,11 @@ export function OltSettings({
                   </span>
                 ) : null}
               </span>
+              {c.status && c.status !== 'done' && !(c.status === 'failed' && c.recovery === 'nothing_changed') && !c.checked ? (
+                <button type="button" onClick={() => void markChecked(c)} disabled={!!busy} className={ghost} title="After looking at the OLT yourself. Nothing is run.">
+                  {busy === 'check' + c.id ? 'Saving…' : 'I checked the OLT'}
+                </button>
+              ) : null}
               {!c.undone && !c.isUndo && (c.recovery == null ? c.status == null || c.status === 'done' : c.recovery === 'undo_available') ? (
                 <button type="button" onClick={() => void undo(c)} disabled={!!busy} className={ghost}>
                   {busy === 'undo' + c.id ? 'Undoing…' : 'Undo'}

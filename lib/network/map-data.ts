@@ -59,6 +59,8 @@ export type NetworkMapData = {
     equipment: number; connections: number; routersToConnect: number; customerOff: number
     /** Infrastructure with at least one known physical connection (ChatGPT: the honest coverage figure). */
     infraLinked: number
+    /** Of those, with at least one confirmed connection. */
+    infraConfirmed: number
   }
   lastScan: string | null
   /** Open help items by problem, with the map keys they are about (to focus them). */
@@ -179,6 +181,13 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
 
   const counts = new Map<string, number>()
   const taskKeys = new Map<string, Set<string>>()
+  // Routers set up in ISPMan but never connected belong in "Routers to connect"
+  // too, so the banner and the list agree (ChatGPT, 23 Dec).
+  for (const n of nodes) {
+    if (n.type !== 'router' || n.status !== 'setup') continue
+    counts.set('connect_router', (counts.get('connect_router') ?? 0) + 1)
+    taskKeys.set('connect_router', (taskKeys.get('connect_router') ?? new Set<string>()).add(n.key))
+  }
   const linkEnds = new Map(edges.filter((e) => e.linkId).map((e) => [String(e.linkId), [e.source, e.target]]))
   for (const h of (help ?? []) as { problem: string; subject: string }[]) {
     counts.set(h.problem, (counts.get(h.problem) ?? 0) + 1)
@@ -201,6 +210,7 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
       routersToConnect: counts.get('connect_router') ?? 0,
       customerOff,
       infraLinked: nodes.filter((n) => n.type !== 'group' && n.connected).length,
+      infraConfirmed: new Set(edges.filter((e) => e.linkId && e.state === 'confirmed').flatMap((e) => [e.source, e.target])).size,
     },
     lastScan: ((job ?? []) as { finished_at: string }[])[0]?.finished_at ?? null,
     tasks: [...counts.entries()].map(([problem, count]) => ({ problem, count, keys: [...(taskKeys.get(problem) ?? [])] })),
