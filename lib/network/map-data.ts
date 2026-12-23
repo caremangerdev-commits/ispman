@@ -29,6 +29,8 @@ export type MapNode = {
   picture: string
   metric: string | null
   connected: boolean
+  ip: string | null
+  where: string | null
   /** Group nodes: how many pieces of customer equipment it stands for. */
   count?: number
 }
@@ -53,9 +55,14 @@ export type NetworkMapData = {
   access: MapEdge[]
   positions: Record<string, { x: number; y: number }>
   sites: { id: number; name: string }[]
-  counts: { equipment: number; connections: number; routersToConnect: number; customerOff: number }
+  counts: {
+    equipment: number; connections: number; routersToConnect: number; customerOff: number
+    /** Infrastructure with at least one known physical connection (ChatGPT: the honest coverage figure). */
+    infraLinked: number
+  }
   lastScan: string | null
-  tasks: { problem: string; count: number }[]
+  /** Open help items by problem, with the map keys they are about (to focus them). */
+  tasks: { problem: string; count: number; keys: string[] }[]
 }
 
 const LABEL: Record<string, string> = {
@@ -72,7 +79,7 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
     db.from('network_sites').select('id, name').eq('company_id', companyId).order('name'),
     db.from('olt_onus').select('olt_id, online').eq('company_id', companyId).limit(20000),
     db.from('management_paths').select('end_type, end_id, via_router_id').eq('company_id', companyId).not('via_router_id', 'is', null).limit(5000),
-    db.from('network_help_items').select('problem').eq('company_id', companyId).eq('status', 'open').limit(5000),
+    db.from('network_help_items').select('problem, subject').eq('company_id', companyId).eq('status', 'open').limit(5000),
     db.from('discovery_jobs').select('finished_at').eq('company_id', companyId).not('finished_at', 'is', null).order('finished_at', { ascending: false }).limit(1),
   ])
 
@@ -123,6 +130,8 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
         : (r.kind === 'backhaul' || r.kind === 'cpe') && sn?.signal != null ? sn.signal + ' dBm'
         : null,
       connected: linked.has(k),
+      ip: r.ip,
+      where: r.where,
     })
   }
   const present = new Set(nodes.map((n) => n.key))
@@ -132,7 +141,7 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
     if (!present.has(parent)) continue
     nodes.push({
       key: 'group-' + parent, type: 'group', id: 0, name: count + ' at customers', model: null, kind: 'group',
-      status: 'unchecked', siteId: null, picture: '/equipment/generic/cpe.svg', metric: null, connected: true, count,
+      status: 'unchecked', siteId: null, picture: '/equipment/generic/cpe.svg', metric: null, connected: true, count, ip: null, where: null,
     })
   }
 
@@ -169,7 +178,16 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
   }
 
   const counts = new Map<string, number>()
-  for (const h of (help ?? []) as { problem: string }[]) counts.set(h.problem, (counts.get(h.problem) ?? 0) + 1)
+  const taskKeys = new Map<string, Set<string>>()
+  const linkEnds = new Map(edges.filter((e) => e.linkId).map((e) => [String(e.linkId), [e.source, e.target]]))
+  for (const h of (help ?? []) as { problem: string; subject: string }[]) {
+    counts.set(h.problem, (counts.get(h.problem) ?? 0) + 1)
+    const [t, id] = [h.subject.slice(0, h.subject.indexOf(':')), h.subject.slice(h.subject.indexOf(':') + 1)]
+    const keys = t === 'link' ? linkEnds.get(id) ?? [] : [t + '-' + id]
+    const set = taskKeys.get(h.problem) ?? new Set<string>()
+    for (const k of keys) if (present.has(k)) set.add(k)
+    taskKeys.set(h.problem, set)
+  }
 
   return {
     nodes,
@@ -182,8 +200,9 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
       connections: ls.length,
       routersToConnect: counts.get('connect_router') ?? 0,
       customerOff,
+      infraLinked: nodes.filter((n) => n.type !== 'group' && n.connected).length,
     },
     lastScan: ((job ?? []) as { finished_at: string }[])[0]?.finished_at ?? null,
-    tasks: [...counts.entries()].map(([problem, count]) => ({ problem, count })),
+    tasks: [...counts.entries()].map(([problem, count]) => ({ problem, count, keys: [...(taskKeys.get(problem) ?? [])] })),
   }
 }

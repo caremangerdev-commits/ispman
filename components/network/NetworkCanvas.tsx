@@ -3,7 +3,8 @@
 import '@xyflow/react/dist/style.css'
 
 import {
-  Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
+  Background, BackgroundVariant, ControlButton, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider,
+  useNodesState, useReactFlow, useViewportStore,
   type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react'
 import ELK from 'elkjs/lib/elk.bundled.js'
@@ -19,25 +20,35 @@ import { EquipmentPanel } from '@/components/network/EquipmentPanel'
 import type { MapEdge, MapNode, NetworkMapData } from '@/lib/network/map-data'
 
 /**
- * THE OVERVIEW MAP (network upgrade phase 4; ChatGPT's spec). A tool to see
- * and correct how the network is connected — not to configure it.
+ * THE OVERVIEW MAP (network upgrade phase 4, revised to ChatGPT's review of
+ * 23 Dec 2026). A tool to see and correct how the network is connected — not
+ * to configure it.
  *
- * Lines only where a connection is on record: solid confirmed, dashed
- * possible, amber needs review, a wireless mark on wireless hops; nothing
- * where it is not known. Equipment with no known connection sits apart under
- * "Not yet connected on the map". Dragging keeps a node where it is put.
+ * The equipment is the focus: large nodes with the hardware picture, three
+ * levels of detail by zoom (semantic zoom). Lines only where a connection is
+ * on record — rounded right-angle lines, no arrowheads: solid confirmed,
+ * dashed possible, amber needs review, dotted blue for how ISPMan reaches
+ * equipment. Line colour never follows equipment health. Moving equipment or
+ * drawing connections only in Edit map, so looking never changes anything.
  */
 
-const NODE_W = 210
-const NODE_H = 72
+const NODE_W = 216
+const NODE_H = 112
 const elk = new ELK()
 
-const STATUS: Record<MapNode['status'], { label: string; dot: string }> = {
-  online: { label: 'Online', dot: 'bg-emerald-400' },
-  offline: { label: 'Offline', dot: 'bg-red-400' },
-  unchecked: { label: 'Not checked', dot: 'bg-gray-400' },
-  setup: { label: 'Setup required', dot: 'bg-amber-400' },
+const STATUS: Record<MapNode['status'], { label: string; dot: string; text: string }> = {
+  online: { label: 'Online', dot: 'bg-emerald-400', text: 'text-emerald-300' },
+  offline: { label: 'Offline', dot: 'bg-red-400', text: 'text-red-300' },
+  unchecked: { label: 'Not checked', dot: 'bg-gray-400', text: 'text-gray-300' },
+  setup: { label: 'Setup required', dot: 'bg-amber-400', text: 'text-amber-300' },
 }
+
+const KIND_LABEL: Record<string, string> = {
+  router: 'Router', olt: 'OLT', switch: 'Switch', ap: 'Access point', cpe: 'Customer radio', backhaul: 'Backhaul',
+  onu: 'ONU', other: 'Equipment', server: 'Server',
+}
+/** Equipment drawn as a wide front panel rather than a square picture. */
+const WIDE = new Set(['router', 'olt', 'switch', 'server'])
 
 const TASK_LABEL: Record<string, string> = {
   unreachable: 'Equipment not answering', review_connection: 'Connection changes', duplicate: 'Possible duplicates',
@@ -46,37 +57,66 @@ const TASK_LABEL: Record<string, string> = {
 }
 const TASK_ORDER = ['unreachable', 'review_connection', 'duplicate', 'connect_router', 'add_login', 'confirm_connection', 'identify', 'assign_site']
 
+/** 0 far (name and status only), 1 normal, 2 close (address, site, port names). */
+const zoomLevel = (z: number) => (z < 0.5 ? 0 : z < 1.3 ? 1 : 2)
+
 type EquipData = MapNode & { dim: boolean; canConnect: boolean }
 
-function EquipNode({ data }: NodeProps<Node<EquipData>>) {
+function EquipNode({ data, selected }: NodeProps<Node<EquipData>>) {
+  const level = useViewportStore((s) => zoomLevel(s.transform[2]))
   const st = STATUS[data.status]
+  const handle = '!h-2.5 !w-2.5 !border-2 !border-gray-900 !bg-blue-400 ' + (data.canConnect ? '' : '!opacity-0')
   if (data.type === 'group') {
     return (
-      <div className={'rounded-full border border-dashed border-gray-600 bg-gray-900 px-3 py-1.5 text-xs text-gray-300 ' + (data.dim ? 'opacity-30' : '')}>
-        <Handle type="target" position={Position.Top} className="!h-1 !w-1 !border-0 !bg-gray-500" />
+      <div className={'rounded-full border border-dashed border-gray-600 bg-gray-900 px-3.5 py-2 text-xs text-gray-300 ' + (data.dim ? 'opacity-25' : '') + (selected ? ' ring-2 ring-blue-500' : '')}>
+        <Handle type="target" position={Position.Top} isConnectable={false} className="!h-1 !w-1 !border-0 !bg-gray-500" />
         {data.name}
       </div>
     )
   }
+  const border = selected ? 'border-2 border-blue-500' : data.status === 'offline' ? 'border border-red-500/60' : 'border border-gray-700'
+  const wide = WIDE.has(data.type === 'device' ? data.kind : data.type)
+  const pic = (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={data.picture} alt="" className="max-h-full max-w-full object-contain" draggable={false} />
+  )
   return (
-    <div
-      className={'flex items-center gap-2.5 rounded-xl border bg-gray-900 px-2.5 py-2 shadow-sm ' + (data.status === 'offline' ? 'border-red-500/60' : 'border-gray-700') + (data.dim ? ' opacity-30' : '')}
-      style={{ width: NODE_W }}
-    >
-      <Handle type="target" position={Position.Top} isConnectable={data.canConnect} className="!h-2 !w-2 !bg-gray-500" />
-      <span className="flex h-11 w-12 shrink-0 items-center justify-center rounded-md bg-white/90 p-1">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={data.picture} alt="" className="max-h-full max-w-full object-contain" draggable={false} />
-      </span>
-      <span className="min-w-0">
-        <span className="block truncate text-xs font-semibold text-gray-100">{data.name}</span>
-        <span className="block truncate text-[10px] text-gray-400">{data.model ?? 'Model not identified'}</span>
-        <span className="mt-0.5 flex items-center gap-1 text-[10px] text-gray-300">
-          <span className={'h-1.5 w-1.5 rounded-full ' + st.dot} />
-          {st.label}{data.metric ? ' · ' + data.metric : ''}
-        </span>
-      </span>
-      <Handle type="source" position={Position.Bottom} isConnectable={data.canConnect} className="!h-2 !w-2 !bg-gray-500" />
+    <div className={'rounded-[10px] bg-gray-900 shadow-sm transition-opacity ' + border + (data.dim ? ' opacity-25' : '')} style={{ width: NODE_W, minHeight: level === 0 ? 0 : NODE_H - 12 }}>
+      <Handle type="target" position={Position.Top} isConnectable={data.canConnect} className={handle} />
+      {level === 0 ? (
+        // Far away: only what can still be read.
+        <div className="flex items-center gap-2.5 px-3 py-3">
+          <span className={'h-3.5 w-3.5 shrink-0 rounded-full ' + st.dot} />
+          <span className="truncate text-lg font-semibold text-gray-100">{data.name}</span>
+        </div>
+      ) : (
+        <div className="p-2.5">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-gray-500">{KIND_LABEL[data.type === 'device' ? data.kind : data.type] ?? 'Equipment'}</span>
+            <span className={'flex items-center gap-1 ' + st.text}><span className={'h-1.5 w-1.5 rounded-full ' + st.dot} />{st.label}</span>
+          </div>
+          {wide ? (
+            <>
+              <span className="mt-1.5 flex h-10 items-center justify-center rounded-md bg-white/90 px-2 py-1">{pic}</span>
+              <span className="mt-1.5 block truncate text-[13px] font-semibold leading-tight text-gray-100">{data.name}</span>
+              <span className="block truncate text-[11px] text-gray-400">{data.model ?? 'Model not identified'}</span>
+            </>
+          ) : (
+            <div className="mt-1.5 flex items-center gap-2.5">
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-white/90 p-1">{pic}</span>
+              <span className="min-w-0">
+                <span className="block truncate text-[13px] font-semibold leading-tight text-gray-100">{data.name}</span>
+                <span className="block truncate text-[11px] text-gray-400">{data.model ?? 'Model not identified'}</span>
+              </span>
+            </div>
+          )}
+          {data.metric ? <span className="mt-1 block truncate text-[11px] text-gray-300">{data.metric}</span> : null}
+          {level === 2 && (data.ip || data.where) ? (
+            <span className="mt-1 block truncate text-[11px] text-gray-500">{[data.ip, data.where].filter(Boolean).join(', ')}</span>
+          ) : null}
+        </div>
+      )}
+      <Handle type="source" position={Position.Bottom} isConnectable={data.canConnect} className={handle} />
     </div>
   )
 }
@@ -93,26 +133,38 @@ function LabelNode({ data }: NodeProps<Node<{ text: string; sub?: string }>>) {
 function SiteNode({ data }: NodeProps<Node<{ text: string; online: number; total: number }>>) {
   return (
     <div className="h-full w-full rounded-2xl border border-gray-700 bg-gray-800/30">
-      <p className="px-3 pt-2 text-xs font-semibold text-gray-300">{data.text} <span className="font-normal text-gray-500">· {data.online}/{data.total} online</span></p>
+      <p className="px-3 pt-2 text-xs font-semibold text-gray-300">{data.text} <span className="font-normal text-gray-500">({data.online} of {data.total} online)</span></p>
     </div>
   )
 }
 
 const nodeTypes = { equip: EquipNode, label: LabelNode, site: SiteNode }
 
-function edgeStyle(e: MapEdge): Partial<Edge> {
-  const base = e.state === 'review' ? '#f59e0b' : e.state === 'possible' ? '#3b82f6' : e.state === 'access' ? '#a855f7' : '#64748b'
+const LINE = { confirmed: '#94a3b8', possible: '#94a3b8', unknown: '#94a3b8', review: '#f59e0b', access: '#60a5fa' }
+
+function edgeStyle(e: MapEdge, selected: boolean, level: number): Partial<Edge> {
+  const color = selected ? '#3b82f6' : LINE[e.state]
+  const ports = [e.sourcePort, e.targetPort].filter(Boolean).join(' to ')
+  const label =
+    e.state === 'review' ? '⚠ Needs review'
+    : (selected || level === 2) && ports ? ports + (e.medium === 'wireless' ? ' (wireless)' : '')
+    : e.medium === 'wireless' && e.state !== 'access' ? '((·))'
+    : undefined
   return {
+    type: 'smoothstep',
+    pathOptions: { borderRadius: 12, offset: 18 },
+    interactionWidth: 18,
     style: {
-      stroke: base,
-      strokeWidth: e.state === 'review' ? 2.5 : 1.75,
-      strokeDasharray: e.state === 'possible' ? '6 5' : e.state === 'access' ? '2 4' : undefined,
+      stroke: color,
+      strokeWidth: selected ? 3 : e.state === 'access' ? 1.5 : 2,
+      strokeDasharray: e.state === 'possible' || e.state === 'unknown' ? '7 5' : e.state === 'access' ? '2 4' : undefined,
     },
-    markerEnd: e.state === 'access' ? undefined : { type: MarkerType.ArrowClosed, color: base, width: 14, height: 14 },
-    label: e.medium === 'wireless' ? '((·))' : e.state === 'review' ? 'Needs review' : undefined,
-    labelStyle: { fill: base, fontSize: 10, fontWeight: 600 },
-    labelBgStyle: { fill: 'transparent' },
-  }
+    label,
+    labelStyle: { fill: e.state === 'review' ? '#fbbf24' : '#cbd5e1', fontSize: 11, fontWeight: 600 },
+    labelBgStyle: { fill: '#030712', fillOpacity: 0.85 },
+    labelBgPadding: [4, 2] as [number, number],
+    labelBgBorderRadius: 4,
+  } as Partial<Edge>
 }
 
 async function layoutTopology(nodes: MapNode[], edges: MapEdge[]): Promise<Record<string, { x: number; y: number }>> {
@@ -126,11 +178,12 @@ async function layoutTopology(nodes: MapNode[], edges: MapEdge[]): Promise<Recor
       layoutOptions: {
         'elk.algorithm': 'layered',
         'elk.direction': 'DOWN',
-        'elk.layered.spacing.nodeNodeBetweenLayers': '70',
-        'elk.spacing.nodeNode': '28',
+        'elk.edgeRouting': 'ORTHOGONAL',
+        'elk.layered.spacing.nodeNodeBetweenLayers': '80',
+        'elk.spacing.nodeNode': '36',
         'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       },
-      children: connected.map((n) => ({ id: n.key, width: n.type === 'group' ? 130 : NODE_W, height: n.type === 'group' ? 30 : NODE_H })),
+      children: connected.map((n) => ({ id: n.key, width: n.type === 'group' ? 140 : NODE_W, height: n.type === 'group' ? 34 : NODE_H })),
       edges: edges.filter((e) => ids.has(e.source) && ids.has(e.target)).map((e) => ({ id: e.id, sources: [e.source], targets: [e.target] })),
     })
     for (const c of g.children ?? []) {
@@ -141,31 +194,53 @@ async function layoutTopology(nodes: MapNode[], edges: MapEdge[]): Promise<Recor
   // Not yet connected: a grid underneath, never wired by guesswork.
   const loose = nodes.filter((n) => !n.connected)
   const cols = Math.max(4, Math.ceil(Math.sqrt(loose.length * 2)))
-  const top = bottom + (connected.length ? 140 : 40)
+  const top = bottom + (connected.length ? 150 : 40)
   loose.forEach((n, i) => {
-    out[n.key] = { x: (i % cols) * (NODE_W + 24), y: top + Math.floor(i / cols) * (NODE_H + 24) }
+    out[n.key] = { x: (i % cols) * (NODE_W + 28), y: top + Math.floor(i / cols) * (NODE_H + 28) }
   })
-  out.__unmapped = { x: 0, y: top - 46 }
+  out.__unmapped = { x: 0, y: top - 50 }
   return out
 }
+
+const read = (k: string) => { try { return window.localStorage.getItem(k) } catch { return null } }
+const write = (k: string, v: string) => { try { window.localStorage.setItem(k, v) } catch { /* private mode */ } }
 
 function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean }) {
   const router = useRouter()
   const flow = useReactFlow()
+  const level = useViewportStore((s) => zoomLevel(s.transform[2]))
+  const wrap = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<'topology' | 'site' | 'list'>('topology')
   const [offlineOnly, setOfflineOnly] = useState(false)
-  const [showCustomers, setShowCustomers] = useState(true)
+  const [showCustomers, setShowCustomers] = useState(false)
   const [showAccess, setShowAccess] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [search, setSearch] = useState('')
+  const [highlight, setHighlight] = useState<{ problem: string; keys: Set<string> } | null>(null)
   const [layout, setLayout] = useState<Record<string, { x: number; y: number }> | null>(null)
   const [open, setOpen] = useState<MapNode | null>(null)
   const [edge, setEdge] = useState<MapEdge | null>(null)
   const [connecting, setConnecting] = useState<Connection | null>(null)
+  const [confirmArrange, setConfirmArrange] = useState(false)
+  const [more, setMore] = useState(false)
+  const [railOpen, setRailOpen] = useState(true)
+  const [helpSheet, setHelpSheet] = useState(false)
+  const [legendOpen, setLegendOpen] = useState(true)
   const [msg, setMsg] = useState<DiscoveryResult | null>(null)
   const [pending, start] = useTransition()
   const [nodesState, setNodesState, onNodesChange] = useNodesState<Node>([])
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const moved = useRef(new Map<string, { x: number; y: number }>())
+
+  // Remembered per browser: the rail folded away; the legend after a first visit.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (read('ispman-map-rail') === 'closed') setRailOpen(false)
+      if (read('ispman-map-legend-seen')) setLegendOpen(false)
+      write('ispman-map-legend-seen', '1')
+    }, 0)
+    return () => clearTimeout(t)
+  }, [])
 
   const visible = useMemo(() => data.nodes.filter((n) => showCustomers || n.type !== 'group'), [data.nodes, showCustomers])
 
@@ -182,7 +257,11 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
 
   useEffect(() => {
     if (!layout) return
-    const dim = (n: MapNode) => (offlineOnly && n.status !== 'offline') || (search !== '' && !n.name.toLowerCase().includes(search.toLowerCase()))
+    const q = search.trim().toLowerCase()
+    const dim = (n: MapNode) =>
+      (offlineOnly && n.status !== 'offline') ||
+      (q !== '' && !n.name.toLowerCase().includes(q) && !(n.ip ?? '').includes(q)) ||
+      (highlight != null && !highlight.keys.has(n.key))
     let next: Node[] = []
     if (view === 'site') {
       // One box per site, equipment in a grid inside it; lines stay.
@@ -204,7 +283,7 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
           next.push({
             id: n.key, type: 'equip', parentId: 'site-' + k, extent: 'parent' as const,
             position: { x: 12 + (i % cols) * (NODE_W + 16), y: 34 + Math.floor(i / cols) * (NODE_H + 16) },
-            data: { ...n, dim: dim(n), canConnect: canManage }, draggable: false,
+            data: { ...n, dim: dim(n), canConnect: false }, draggable: false,
           })
         })
         x += w + 40
@@ -212,26 +291,29 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
     } else {
       next = visible.map((n) => ({
         id: n.key, type: 'equip', position: layout[n.key] ?? { x: 0, y: 0 },
-        data: { ...n, dim: dim(n), canConnect: canManage && n.type !== 'group' },
-        draggable: canManage,
+        data: { ...n, dim: dim(n), canConnect: editing && n.type !== 'group' },
+        draggable: editing,
       }))
       if (visible.some((n) => !n.connected) && layout.__unmapped) {
-        next.push({ id: '__unmapped', type: 'label', position: layout.__unmapped, data: { text: 'Not yet connected on the map', sub: 'ISPMan has not confirmed how these are connected. Drag from one to another to connect them.' }, draggable: false, selectable: false })
+        next.push({
+          id: '__unmapped', type: 'label', position: layout.__unmapped, draggable: false, selectable: false,
+          data: { text: 'Not yet connected on the map', sub: editing ? 'Drag from one piece of equipment to another to connect them.' : 'ISPMan has not confirmed how these are connected. Use Edit map to connect them.' },
+        })
       }
     }
     // The canvas owns positions while someone drags; this runs when the
     // inputs change, not on every drag.
     const t = setTimeout(() => setNodesState(next), 0)
     return () => clearTimeout(t)
-  }, [layout, view, visible, offlineOnly, search, canManage, data.sites, setNodesState])
+  }, [layout, view, visible, offlineOnly, search, highlight, editing, data.sites, setNodesState])
 
   const edges: Edge[] = useMemo(() => {
     const list = [...data.edges, ...(showAccess ? data.access : [])].filter((e) => showCustomers || !e.target.startsWith('group-'))
-    return list.map((e) => ({ id: e.id, source: e.source, target: e.target, ...edgeStyle(e), data: e }))
-  }, [data.edges, data.access, showAccess, showCustomers])
+    return list.map((e) => ({ id: e.id, source: e.source, target: e.target, ...edgeStyle(e, edge?.id === e.id, level), data: e }))
+  }, [data.edges, data.access, showAccess, showCustomers, edge, level])
 
   const onDragStop = useCallback((_: unknown, node: Node, dragged: Node[]) => {
-    if (!canManage) return
+    if (!canManage || !editing) return
     for (const n of dragged?.length ? dragged : [node]) if (n.type === 'equip') moved.current.set(n.id, n.position)
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
@@ -239,11 +321,32 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
       moved.current.clear()
       if (list.length) void saveMapPositions(list)
     }, 600)
-  }, [canManage])
+  }, [canManage, editing])
 
+  /** Centre on the first match and open its details. */
   const focus = () => {
-    const n = nodesState.find((x) => x.type === 'equip' && String((x.data as EquipData).name).toLowerCase().includes(search.toLowerCase()))
-    if (n) flow.setCenter(n.position.x + NODE_W / 2, n.position.y + NODE_H / 2, { zoom: 1.2, duration: 500 })
+    const q = search.trim().toLowerCase()
+    if (!q) return
+    const n = nodesState.find((x) => x.type === 'equip' && ((x.data as EquipData).name.toLowerCase().includes(q) || ((x.data as EquipData).ip ?? '').includes(q)))
+    if (!n) return
+    flow.setCenter(n.position.x + NODE_W / 2, n.position.y + NODE_H / 2, { zoom: 1.2, duration: 500 })
+    if ((n.data as EquipData).type !== 'group') setOpen(n.data as EquipData)
+  }
+
+  /** A problem in the rail: fade everything else and bring its equipment into view. */
+  const showProblem = (problem: string, keys: string[]) => {
+    setHelpSheet(false)
+    if (highlight?.problem === problem || keys.length === 0) { setHighlight(null); return }
+    setHighlight({ problem, keys: new Set(keys) })
+    if (view === 'list') setView('topology')
+    setTimeout(() => flow.fitView({ nodes: keys.map((id) => ({ id })), duration: 500, padding: 0.4, maxZoom: 1.2 }), 60)
+  }
+
+  const fullScreen = () => {
+    const el = wrap.current
+    if (!el) return
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void el.requestFullscreen?.()
   }
 
   const run = (fn: () => Promise<DiscoveryResult>, after?: () => void) =>
@@ -256,103 +359,185 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
       }
     })
 
-  const tasks = TASK_ORDER.map((p) => ({ p, n: data.tasks.find((t) => t.problem === p)?.count ?? 0 })).filter((t) => t.n)
+  const infra = data.nodes.filter((n) => n.type !== 'group')
+  const health = {
+    online: infra.filter((n) => n.status === 'online').length,
+    offline: infra.filter((n) => n.status === 'offline').length,
+    unchecked: infra.filter((n) => n.status === 'unchecked' || n.status === 'setup').length,
+  }
+  const tasks = TASK_ORDER.map((p) => {
+    const t = data.tasks.find((x) => x.problem === p)
+    return { p, n: t?.count ?? 0, keys: t?.keys ?? [] }
+  }).filter((t) => t.n)
+  const helpTotal = tasks.reduce((a, t) => a + t.n, 0)
+  const coverage = data.counts.equipment ? Math.round((data.counts.infraLinked / data.counts.equipment) * 100) : 0
+  const manualPlaces = Object.keys(data.positions).length > 0
+
+  const railBody = (
+    <>
+      <div className="rounded-xl border border-gray-800 bg-gray-900 p-4">
+        <h2 className="text-sm font-semibold text-white">Network health</h2>
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          {[
+            { n: health.online, l: 'Online', c: 'text-emerald-300' },
+            { n: health.offline, l: 'Offline', c: health.offline ? 'text-red-300' : 'text-gray-300' },
+            { n: health.unchecked, l: 'Not checked', c: 'text-gray-300' },
+          ].map((x) => (
+            <button key={x.l} type="button" onClick={() => x.l === 'Offline' && setOfflineOnly((v) => !v)} className={'rounded-lg bg-gray-950/60 py-2 ' + (x.l === 'Offline' ? 'hover:bg-gray-800' : 'cursor-default')}>
+              <span className={'block text-xl font-semibold tabular-nums ' + x.c}>{x.n}</span>
+              <span className="text-[11px] text-gray-400">{x.l}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 text-[11px] text-gray-500">{data.counts.infraLinked} of {data.counts.equipment} pieces of equipment ({coverage}%) have a known connection.</p>
+      </div>
+      <div className="rounded-xl border border-gray-800 bg-gray-900 p-4">
+        <h2 className="text-sm font-semibold text-white">Needs your help</h2>
+        {tasks.length === 0 ? <p className="mt-1 text-xs text-gray-500">Nothing needs you right now.</p> : (
+          <ul className="mt-2 space-y-1">
+            {tasks.map((t) => (
+              <li key={t.p}>
+                <button
+                  type="button"
+                  onClick={() => showProblem(t.p, t.keys)}
+                  aria-pressed={highlight?.problem === t.p}
+                  className={'flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs ' + (highlight?.problem === t.p ? 'bg-blue-500/15 text-white' : 'text-gray-300 hover:bg-gray-800')}
+                >
+                  <span>{TASK_LABEL[t.p]}</span>
+                  <span className={'rounded-full px-2 py-0.5 tabular-nums ' + (t.p === 'unreachable' || t.p === 'review_connection' ? 'bg-amber-500/20 text-amber-300' : 'bg-gray-800 text-gray-300')}>{t.n}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {highlight ? <button type="button" onClick={() => setHighlight(null)} className="mt-2 text-xs text-gray-400 hover:text-gray-200">Show all equipment</button> : null}
+        <Link href="/dashboard/network/devices?tab=help" className="mt-2 block text-xs text-blue-400 hover:underline">Review all tasks</Link>
+      </div>
+      <details open={legendOpen} onToggle={(e) => setLegendOpen((e.target as HTMLDetailsElement).open)} className="rounded-xl border border-gray-800 bg-gray-900 p-4 text-xs text-gray-400">
+        <summary className="cursor-pointer select-none font-semibold text-gray-200">Reading the map</summary>
+        <ul className="mt-2 space-y-1.5">
+          <li><span className="mr-2 inline-block w-7 border-t-2 border-slate-400 align-middle" />Confirmed connection</li>
+          <li><span className="mr-2 inline-block w-7 border-t-2 border-dashed border-slate-400 align-middle" />Possible connection</li>
+          <li><span className="mr-2 inline-block w-7 border-t-2 border-amber-500 align-middle" />Needs review</li>
+          <li><span className="mr-2 inline-block w-7 border-t-2 border-dotted border-blue-400 align-middle" />How ISPMan reaches equipment</li>
+          <li><span className="mr-2 font-semibold text-slate-400">((·))</span>Wireless link</li>
+          <li>No line: connection not yet known</li>
+          <li>Line colour shows how sure ISPMan is of the connection, not whether equipment is online.</li>
+        </ul>
+        {data.counts.customerOff ? <p className="mt-2">{data.counts.customerOff} pieces of customer equipment are not drawn because ISPMan does not know yet what they connect to.</p> : null}
+      </details>
+    </>
+  )
+
+  const toggle = 'flex items-center gap-1.5 text-gray-300'
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+    <div className="space-y-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <h1 className="text-2xl font-bold tracking-tight text-white">Network Overview</h1>
-          <p className="text-sm text-gray-400">How your equipment is connected, as far as ISPMan knows.</p>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs" aria-label="Network health">
+            <span className="flex items-center gap-1.5 rounded-full bg-gray-900 px-2.5 py-1 text-gray-200"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />{health.online} online</span>
+            <button type="button" onClick={() => setOfflineOnly((v) => !v)} aria-pressed={offlineOnly} className={'flex items-center gap-1.5 rounded-full px-2.5 py-1 ' + (offlineOnly ? 'bg-red-500/20 text-red-200' : 'bg-gray-900 text-gray-200 hover:bg-gray-800')}><span className="h-1.5 w-1.5 rounded-full bg-red-400" />{health.offline} offline</button>
+            <span className="flex items-center gap-1.5 rounded-full bg-gray-900 px-2.5 py-1 text-gray-200"><span className="h-1.5 w-1.5 rounded-full bg-gray-400" />{health.unchecked} not checked</span>
+            <span className="rounded-full bg-gray-900 px-2.5 py-1 text-gray-200">{data.counts.connections} connections</span>
+            {data.counts.routersToConnect ? <Link href="/dashboard/network/devices?tab=help" className="rounded-full bg-amber-500/15 px-2.5 py-1 text-amber-200 hover:bg-amber-500/25">{data.counts.routersToConnect} routers to connect</Link> : null}
+            <span suppressHydrationWarning className="px-1 text-gray-500">Last discovery {data.lastScan ? new Date(data.lastScan).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}</span>
+          </div>
         </div>
         <Link href="/dashboard/network/devices" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500">Discover devices</Link>
       </header>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          { n: String(data.counts.equipment), l: 'Equipment' },
-          { n: String(data.counts.connections), l: 'Known connections' },
-          { n: String(data.counts.routersToConnect), l: 'Routers to connect', c: data.counts.routersToConnect ? 'text-amber-300' : '' },
-          { n: data.lastScan ? new Date(data.lastScan).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never', l: 'Last discovery' },
-        ].map((x) => (
-          <div key={x.l} className="rounded-xl border border-gray-800 bg-gray-900 px-4 py-3">
-            <div suppressHydrationWarning className={'truncate text-xl font-semibold tabular-nums text-white ' + (x.c ?? '')}>{x.n}</div>
-            <div className="text-xs text-gray-400">{x.l}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
         <div className="flex rounded-lg border border-gray-700 p-0.5" role="group" aria-label="View">
           {(['topology', 'site', 'list'] as const).map((v) => (
-            <button key={v} type="button" onClick={() => setView(v)} className={'rounded-md px-3 py-1 ' + (view === v ? 'bg-gray-700 text-white' : 'text-gray-400')}>
+            <button key={v} type="button" onClick={() => setView(v)} aria-pressed={view === v} className={'rounded-md px-3 py-1 ' + (view === v ? 'bg-gray-700 text-white' : 'text-gray-400')}>
               {v === 'topology' ? 'Topology' : v === 'site' ? 'By site' : 'List'}
             </button>
           ))}
         </div>
-        <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && focus()} placeholder="Find equipment" className="min-w-48 rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-1.5 text-gray-100" aria-label="Find equipment" />
-        <label className="flex items-center gap-1.5 text-gray-300"><input type="checkbox" checked={offlineOnly} onChange={(e) => setOfflineOnly(e.target.checked)} />Offline only</label>
-        <label className="flex items-center gap-1.5 text-gray-300"><input type="checkbox" checked={showCustomers} onChange={(e) => setShowCustomers(e.target.checked)} />Customer equipment</label>
-        <label className="flex items-center gap-1.5 text-gray-300"><input type="checkbox" checked={showAccess} onChange={(e) => setShowAccess(e.target.checked)} />How ISPMan reaches equipment</label>
-        {canManage && view === 'topology' ? (
-          <button type="button" className="ml-auto rounded-lg bg-gray-800 px-3 py-1.5 font-semibold text-gray-200 hover:bg-gray-700" disabled={pending} onClick={() => run(resetMapPositions)}>Re-arrange</button>
-        ) : null}
+        <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && focus()} placeholder="Find equipment by name or address" className="min-w-56 rounded-lg border border-gray-700 bg-gray-950 px-2.5 py-1.5 text-gray-100" aria-label="Find equipment" />
+        <label className={toggle}><input type="checkbox" checked={showCustomers} onChange={(e) => setShowCustomers(e.target.checked)} />Customer equipment</label>
+        <label className={toggle}><input type="checkbox" checked={showAccess} onChange={(e) => setShowAccess(e.target.checked)} />How ISPMan reaches equipment</label>
+        <div className="ml-auto flex items-center gap-2">
+          <button type="button" onClick={() => setHelpSheet(true)} className="rounded-lg bg-amber-500/15 px-3 py-1.5 font-semibold text-amber-200 lg:hidden">Needs help ({helpTotal})</button>
+          {canManage && view === 'topology' ? (
+            <button type="button" onClick={() => setEditing((v) => !v)} aria-pressed={editing} className={'rounded-lg px-3 py-1.5 font-semibold ' + (editing ? 'bg-blue-600 text-white hover:bg-blue-500' : 'bg-gray-800 text-gray-200 hover:bg-gray-700')}>
+              {editing ? 'Done editing' : 'Edit map'}
+            </button>
+          ) : null}
+          {canManage && view === 'topology' ? (
+            <div className="relative">
+              <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more} aria-label="More map options" className="rounded-lg bg-gray-800 px-2.5 py-1.5 font-semibold text-gray-200 hover:bg-gray-700">More</button>
+              {more ? (
+                <div className="absolute right-0 z-20 mt-1 w-56 rounded-lg border border-gray-700 bg-gray-900 p-1 shadow-xl">
+                  <button type="button" className="w-full rounded-md px-3 py-2 text-left text-gray-200 hover:bg-gray-800" onClick={() => { setMore(false); if (manualPlaces) setConfirmArrange(true); else run(resetMapPositions) }}>
+                    Arrange automatically
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <button type="button" onClick={() => { const v = !railOpen; setRailOpen(v); write('ispman-map-rail', v ? 'open' : 'closed') }} className="hidden rounded-lg bg-gray-800 px-3 py-1.5 font-semibold text-gray-200 hover:bg-gray-700 lg:block">
+            {railOpen ? 'Hide side panel' : 'Show side panel'}
+          </button>
+        </div>
       </div>
+      {editing ? <p className="text-xs text-blue-300">Editing: drag equipment to move it, or drag from the dot under one piece of equipment to another to connect them. Places are saved as you go.</p> : null}
       {msg ? <p className={'text-xs ' + (msg.ok ? 'text-emerald-400' : 'text-red-400')}>{msg.ok ? msg.message : msg.error}</p> : null}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className={'grid gap-4 ' + (railOpen ? 'lg:grid-cols-[minmax(0,1fr)_18rem]' : '')}>
         {view === 'list' ? (
           <ListView data={data} onOpen={setOpen} />
         ) : (
-          <div className="h-[68vh] min-h-[420px] overflow-hidden rounded-xl border border-gray-800 bg-gray-950">
+          <div ref={wrap} className={'h-[calc(100vh-190px)] min-h-[480px] overflow-hidden rounded-xl border bg-gray-950 ' + (editing ? 'border-blue-600/60' : 'border-gray-800')}>
             <ReactFlow
               nodes={nodesState}
               edges={edges}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
               onNodeDragStop={onDragStop}
+              nodesDraggable={editing}
+              nodesConnectable={editing}
               onNodeClick={(_, n) => { if (n.type === 'equip' && (n.data as EquipData).type !== 'group') setOpen(n.data as EquipData) }}
               onEdgeClick={(_, e) => { const d = e.data as MapEdge | undefined; if (d?.linkId) setEdge(d) }}
-              onConnect={(c) => { if (canManage) setConnecting(c) }}
+              onConnect={(c) => { if (canManage && editing) setConnecting(c) }}
               fitView
               minZoom={0.1}
               proOptions={{ hideAttribution: true }}
             >
-              <Background gap={24} size={1} />
-              <Controls showInteractive={false} />
-              <MiniMap pannable zoomable className="!hidden sm:!block" />
+              <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#1f2937" />
+              <Controls showInteractive={false} position="bottom-left">
+                <ControlButton onClick={fullScreen} title="Full screen" aria-label="Full screen">
+                  <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg>
+                </ControlButton>
+              </Controls>
+              {visible.length > 60 ? <MiniMap pannable zoomable className="!hidden sm:!block" /> : null}
             </ReactFlow>
           </div>
         )}
 
-        <aside className="space-y-3">
-          <div className="rounded-xl border border-gray-800 bg-gray-900 p-4">
-            <h2 className="text-sm font-semibold text-white">Needs your help</h2>
-            {tasks.length === 0 ? <p className="mt-1 text-xs text-gray-500">Nothing needs you right now.</p> : (
-              <ul className="mt-2 space-y-1.5 text-xs">
-                {tasks.slice(0, 5).map((t) => (
-                  <li key={t.p} className="flex items-center justify-between gap-2">
-                    <span className="text-gray-300">{TASK_LABEL[t.p]}</span>
-                    <span className={'rounded-full px-2 py-0.5 tabular-nums ' + (t.p === 'unreachable' || t.p === 'review_connection' ? 'bg-amber-500/20 text-amber-300' : 'bg-gray-800 text-gray-300')}>{t.n}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Link href="/dashboard/network/devices?tab=help" className="mt-3 inline-block text-xs text-blue-400 hover:underline">Review tasks</Link>
-          </div>
-          <div className="rounded-xl border border-gray-800 bg-gray-900 p-4 text-xs text-gray-400">
-            <p className="font-semibold text-gray-200">Reading the map</p>
-            <ul className="mt-2 space-y-1">
-              <li><span className="mr-2 inline-block w-6 border-t-2 border-slate-500 align-middle" />Confirmed connection</li>
-              <li><span className="mr-2 inline-block w-6 border-t-2 border-dashed border-blue-500 align-middle" />Possible connection</li>
-              <li><span className="mr-2 inline-block w-6 border-t-2 border-amber-500 align-middle" />Needs review</li>
-              <li><span className="mr-2 font-semibold text-slate-400">((·))</span>Wireless link</li>
-              <li>No line: connection not yet known</li>
-            </ul>
-            {data.counts.customerOff ? <p className="mt-2">{data.counts.customerOff} pieces of customer equipment are not drawn because ISPMan does not know yet what they connect to.</p> : null}
-          </div>
-        </aside>
+        {railOpen ? <aside className="hidden space-y-3 lg:block">{railBody}</aside> : null}
       </div>
+
+      {helpSheet ? (
+        <div className="fixed inset-0 z-50 flex items-end bg-black/50 lg:hidden" onMouseDown={(e) => e.target === e.currentTarget && setHelpSheet(false)}>
+          <div role="dialog" aria-modal="true" aria-label="Needs your help" className="max-h-[80vh] w-full space-y-3 overflow-y-auto rounded-t-2xl border-t border-gray-700 bg-gray-950 p-4">
+            <div className="flex justify-end"><button type="button" onClick={() => setHelpSheet(false)} className="text-sm text-gray-400">Close</button></div>
+            {railBody}
+          </div>
+        </div>
+      ) : null}
+
+      {confirmArrange ? (
+        <Sheet title="Arrange automatically?" onClose={() => setConfirmArrange(false)}>
+          <p className="text-gray-300">Equipment you moved by hand goes back to where ISPMan places it. Connections are not changed.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" onClick={() => setConfirmArrange(false)} className="rounded-lg bg-gray-800 px-3 py-1.5 text-gray-200">Cancel</button>
+            <button type="button" disabled={pending} onClick={() => run(resetMapPositions, () => setConfirmArrange(false))} className="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white">Arrange automatically</button>
+          </div>
+        </Sheet>
+      ) : null}
 
       {edge ? (
         <EdgeSheet
