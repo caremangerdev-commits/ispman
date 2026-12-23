@@ -21,7 +21,7 @@ export function DemoBanner({ name, expiresAt }: { name: string; expiresAt: strin
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-900/60 bg-blue-950/40 px-4 py-3">
       <p className="text-sm text-blue-100">
         <span className="font-semibold">Welcome, {first}.</span>{' '}
-        This is a sample internet provider with made-up customers. Try anything: nothing here is sent to anyone.
+        This is a sample internet provider with made-up customers. Try anything: nothing here is sent to anyone.{' '}
         {ends}
       </p>
       <a
