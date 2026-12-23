@@ -1,11 +1,9 @@
 'use server'
 
-import { randomBytes } from 'node:crypto'
-
 import { revalidatePath } from 'next/cache'
 
 import { isEmail } from '@/lib/email'
-import { DEMO_LOGIN_DOMAIN, demoCompany, demoLink, resetDemoCompany, saveDemoStartingPoint } from '@/lib/demo'
+import { createDemoGuest, demoCompany, demoLink, resetDemoCompany, saveDemoStartingPoint } from '@/lib/demo'
 import { getSession } from '@/lib/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -98,49 +96,19 @@ export async function createDemoAccess(_prev: DemoResult | null, fd: FormData): 
   const company = await demoCompany()
   if (!company) return { ok: false, error: 'No demo company is set up (migration 0080).' }
 
-  const admin = createAdminClient()
-  const loginEmail = 'guest-' + randomBytes(6).toString('hex') + '@' + DEMO_LOGIN_DOMAIN
-  const token = randomBytes(24).toString('base64url')
   const expiresAt = daysFrom(days)
-
-  // The sign-in account. Its password is random and never shown: the link is
-  // the only way in.
-  const { error: authError } = await admin.auth.admin.createUser({
-    email: loginEmail,
-    password: randomBytes(24).toString('base64url'),
-    email_confirm: true,
-  })
-  if (authError) return { ok: false, error: 'Could not create the sign-in: ' + authError.message }
-
-  // Named "Demo Guest", not after the prospect: other guests share this
-  // company and must not see who else was let in.
-  const { data: userRow, error: userError } = await admin
-    .from('users')
-    .insert({
-      company_id: company.id,
-      first_name: 'Demo',
-      last_name: 'Guest',
-      email: loginEmail,
-      role: 'manager',
-      is_super_admin: false,
-    })
-    .select('id')
-    .single()
-  if (userError) return { ok: false, error: 'Could not create the demo account: ' + userError.message }
-
-  const { error: rowError } = await admin.from('demo_access').insert({
-    company_id: company.id,
-    user_id: (userRow as { id: number }).id,
-    login_email: loginEmail,
-    token,
+  const made = await createDemoGuest({
+    companyId: company.id,
     name,
-    business: business || null,
-    contact_email: email || null,
-    contact_phone: phone || null,
-    expires_at: expiresAt,
-    created_by: profile.id,
+    business,
+    email,
+    phone,
+    expiresAt,
+    createdBy: profile.id,
+    source: 'operator',
   })
-  if (rowError) return { ok: false, error: 'Could not save the link: ' + rowError.message }
+  if (!made.ok) return { ok: false, error: made.error }
+  const token = made.token
 
   const link = demoLink(token)
   let emailError: string | undefined

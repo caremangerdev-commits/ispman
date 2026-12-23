@@ -122,7 +122,7 @@ export const getSession = cache(async (): Promise<Session> => {
     is_super_admin?: boolean | null
   }
 
-  const role = toRole(raw.role)
+  let role = toRole(raw.role)
 
   // A DEMO LINK'S ACCOUNT LIVES ONLY AS LONG AS ITS LINK. Checked on every
   // request, so ending a link from /superadmin/demo takes effect on the
@@ -132,6 +132,7 @@ export const getSession = cache(async (): Promise<Session> => {
     const access = await demoAccessForLogin(raw.email)
     if (!access || !demoIsLive(access)) redirect('/demo/end')
     demo = { name: access.name, expiresAt: access.expires_at }
+    role = 'demo_guest'
   }
 
   const profile: Profile = {

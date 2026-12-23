@@ -37,6 +37,13 @@ export type Role =
   // against the prospect they just signed, not through the till, so a rep can
   // never collect from a customer they did not sell — see convert_lead.
   | 'sales_rep'
+  // A DEMO GUEST (owner, 22 Dec 2026). Never stored in users.role: lib/session.ts
+  // gives it to a demo link's login. A manager who can look at everything and
+  // take payments in the made-up company, but cannot reach real equipment or
+  // make logins. Since the website's "Try the live demo" button, anyone on the
+  // internet can be one, so anything that connects the server to an address
+  // (routers, tunnels, OLTs, radios, devices) or creates access is left out.
+  | 'demo_guest'
 
 export type Permission =
   | 'view_dashboard_kpis'
@@ -327,6 +334,20 @@ const PERMISSIONS: Record<Permission, Role[]> = {
   delete_lead: ['super_admin', 'company_admin'],
 }
 
+/** What a demo guest may NOT do that a manager may (see the demo_guest role). */
+const DEMO_GUEST_WITHHELD = new Set<Permission>([
+  'manage_router_tunnels',
+  'apply_router_tunnels_on_server',
+  'manage_users',
+  'manage_company_settings',
+  'send_bulk_sms',
+  'import_customers',
+  'delete_customer',
+])
+for (const [permission, roles] of Object.entries(PERMISSIONS) as [Permission, Role[]][]) {
+  if (roles.includes('manager') && !DEMO_GUEST_WITHHELD.has(permission)) roles.push('demo_guest')
+}
+
 export function can(role: Role, permission: Permission): boolean {
   return PERMISSIONS[permission]?.includes(role) ?? false
 }
@@ -353,6 +374,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   // permission setting; this reads as a job somebody has.
   field_technician: 'Field Technician',
   sales_rep: 'Sales Rep',
+  demo_guest: 'Demo guest',
 }
 
 const VALID_ROLES = new Set<string>(ROLES)

@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { randomBytes } from 'node:crypto'
+
 import { cache } from 'react'
 
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -149,4 +151,66 @@ export async function nightlyDemoReset(): Promise<number> {
     }
   }
   return done
+}
+
+/* ----------------------------------------------------------------------------
+ * Making a guest (the operator's demo page, and the website's live demo)
+ * ------------------------------------------------------------------------- */
+
+export type NewGuest = {
+  companyId: number
+  name: string
+  business?: string | null
+  email?: string | null
+  phone?: string | null
+  expiresAt: string
+  createdBy?: number | null
+  /** 'operator' (made by hand) or 'website' (the live demo button). */
+  source?: 'operator' | 'website'
+  clientIp?: string | null
+}
+
+/**
+ * Creates the sign-in account, its "Demo Guest" users row and the link row.
+ * The password is random and never shown: the link is the only way in.
+ * Returns the link's token, or an error to show.
+ */
+export async function createDemoGuest(g: NewGuest): Promise<{ ok: true; token: string; id: number } | { ok: false; error: string }> {
+  const admin = createAdminClient()
+  const loginEmail = 'guest-' + randomBytes(6).toString('hex') + '@' + DEMO_LOGIN_DOMAIN
+  const token = randomBytes(24).toString('base64url')
+
+  const { error: authError } = await admin.auth.admin.createUser({
+    email: loginEmail,
+    password: randomBytes(24).toString('base64url'),
+    email_confirm: true,
+  })
+  if (authError) return { ok: false, error: 'Could not create the sign-in: ' + authError.message }
+
+  // Named "Demo Guest", not after the prospect: other guests share this
+  // company and must not see who else was let in.
+  const { data: userRow, error: userError } = await admin
+    .from('users')
+    .insert({ company_id: g.companyId, first_name: 'Demo', last_name: 'Guest', email: loginEmail, role: 'manager', is_super_admin: false })
+    .select('id')
+    .single()
+  if (userError) return { ok: false, error: 'Could not create the demo account: ' + userError.message }
+
+  const row: Record<string, unknown> = {
+    company_id: g.companyId,
+    user_id: (userRow as { id: number }).id,
+    login_email: loginEmail,
+    token,
+    name: g.name,
+    business: g.business || null,
+    contact_email: g.email || null,
+    contact_phone: g.phone || null,
+    expires_at: g.expiresAt,
+    created_by: g.createdBy ?? null,
+  }
+  if (g.source) row.source = g.source
+  if (g.clientIp) row.client_ip = g.clientIp
+  const { data: made, error: rowError } = await admin.from('demo_access').insert(row).select('id').single()
+  if (rowError) return { ok: false, error: 'Could not save the link: ' + rowError.message }
+  return { ok: true, token, id: (made as { id: number }).id }
 }
