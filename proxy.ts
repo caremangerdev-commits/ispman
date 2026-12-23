@@ -49,6 +49,9 @@ const PUBLIC_PATHS = [
   // The website's "Try the live demo" button (app/api/demo-start): makes a
   // short guest login into the demo company only, with per-visitor limits.
   '/api/demo-start',
+  // Meta's WhatsApp webhook for ISPMan's own number (app/api/whatsapp/webhook).
+  // Every POST must carry Meta's signature made with the app secret.
+  '/api/whatsapp/webhook',
   // A prospect's demo link (app/demo/[token]) and the page it ends on. The
   // route signs them in itself, from the token in the path; nothing else under
   // /demo shows any data.

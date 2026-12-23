@@ -221,8 +221,8 @@ export type NewGuest = {
   phone?: string | null
   expiresAt: string
   createdBy?: number | null
-  /** 'operator' (made by hand) or 'website' (the live demo button). */
-  source?: 'operator' | 'website'
+  /** 'operator' (made by hand), 'website' (the live demo button) or 'whatsapp' (the lead questions). */
+  source?: 'operator' | 'website' | 'whatsapp'
   clientIp?: string | null
 }
 
