@@ -1,13 +1,14 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import {
-  AlertCircle, Banknote, CheckCircle2, Clock, DollarSign, UserPlus, Users, WifiOff, XCircle,
+  AlertCircle, Banknote, CheckCircle2, Clock, DollarSign, Network, RadioTower, Router, UserPlus, Users, WifiOff, XCircle,
 } from 'lucide-react'
 
 import { CustomerDonut } from '@/components/charts/CustomerDonut'
 import { RevenueChart } from '@/components/charts/RevenueChart'
 import { ActivityLog } from '@/components/dashboard/ActivityLog'
 import { ExpiringCustomers } from '@/components/dashboard/ExpiringCustomers'
+import { NetworkNow } from '@/components/dashboard/NetworkNow'
 import { RecentPayments } from '@/components/dashboard/RecentPayments'
 import { RecentTickets } from '@/components/dashboard/RecentTickets'
 import {
@@ -18,6 +19,7 @@ import { StatCard } from '@/components/ui/StatCard'
 import { companySymbol } from '@/lib/data/currency'
 import { searchCustomers, toCustomerHit } from '@/lib/data/customer-search'
 import { getDashboardData } from '@/lib/data/dashboard'
+import { getNetworkSummary } from '@/lib/data/dashboard-network'
 import {
   getCashierDashboard, getCsrDashboard, getTechnicianDashboard,
 } from '@/lib/data/roleDashboards'
@@ -106,6 +108,13 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
   const {
     stats, revenue, statusBreakdown, recentPayments, urgentCustomers, recentTickets, activity,
   } = await getDashboardData(company.id)
+  // The network block is for whoever may see the network; failure leaves the
+  // billing dashboard exactly as it was.
+  const network = can(role, 'view_network_infrastructure')
+    ? await getNetworkSummary(company.id).catch(() => null)
+    : null
+  const NET_ACCENT = { good: 'green', warn: 'amber', bad: 'red', none: 'slate' } as const
+  const NET_ICON = [Network, RadioTower, Router]
 
   return (
     <div className="space-y-5">
@@ -161,6 +170,11 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
           }
         />
         <StatCard label="Outstanding Balance" value={formatCurrency(stats.outstandingBalance, symbol)} icon={AlertCircle} accent="orange" hint={'Across ' + stats.accountsInArrears + ' accounts'} />
+        {network?.hasEquipment
+          ? network.tiles.map((t, i) => (
+              <StatCard key={t.label} label={t.label} value={t.value} icon={NET_ICON[i] ?? Network} accent={NET_ACCENT[t.tone]} hint={t.hint} href={t.href} />
+            ))
+          : null}
       </div>
 
       {/* Row 2 — charts. Revenue is gated: it is a reporting view. */}
@@ -199,9 +213,10 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
       </div>
 
       {/* Row 3 */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className={'grid grid-cols-1 gap-4 lg:grid-cols-2' + (network?.hasEquipment ? ' xl:grid-cols-3' : '')}>
         {can(role, 'view_all_payments') ? <RecentPayments payments={recentPayments} symbol={symbol} /> : null}
         <ExpiringCustomers customers={urgentCustomers} />
+        {network?.hasEquipment ? <NetworkNow issues={network.issues} /> : null}
       </div>
 
       {/* Row 4 */}
