@@ -166,7 +166,7 @@ class Cancelled extends Error {}
 export async function runJob(companyId: number, id: number): Promise<void> {
   const stages: DiscoveryJob['stages'] = Object.fromEntries(STAGES.map((s) => [s.key, 'waiting']))
   const counts: JobCounts = {}
-  let failed: DiscoveryJob['failed'] = []
+  const failed: DiscoveryJob['failed'] = []
 
   const save = async (patch: Record<string, unknown> = {}) => {
     await db().from('discovery_jobs').update({ stages, counts, failed, ...patch }).eq('id', id)
@@ -379,12 +379,12 @@ export async function syncHelpItems(
   const [{ data: devices }, { data: links }] = await Promise.all([
     db()
       .from('network_devices')
-      .select('id, name, kind, brand, model, ip, mac, site_id, status, customer_id, radio_login_id')
+      .select('id, name, kind, brand, model, ip, mac, site_id, status, customer_id, radio_login_id, found_via')
       .eq('company_id', companyId)
       .limit(5000),
     db().from('device_links').select('id, up_type, up_id, up_port, down_type, down_id, confidence, conflict, conflict_note').eq('company_id', companyId).limit(10000),
   ])
-  type Dev = { id: number; name: string; kind: string; brand: string | null; model: string | null; ip: string | null; mac: string | null; site_id: number | null; status: string | null; customer_id?: number | null }
+  type Dev = { id: number; name: string; kind: string; brand: string | null; model: string | null; ip: string | null; mac: string | null; site_id: number | null; status: string | null; customer_id?: number | null; found_via?: number | null }
   const devs = ((devices ?? []) as Dev[]).filter((d) => d.kind !== 'cpe' && !d.customer_id)
   const names = new Map(devs.map((d) => [d.id, d.name]))
 
@@ -411,10 +411,16 @@ export async function syncHelpItems(
     }
   }
 
-  // The same address twice behind the same router, under two names.
+  // The same address twice behind the same router, under two names. Two
+  // routers can each have a 192.168.1.1 behind them: those are two devices.
   const byIp = new Map<string, Dev[]>()
-  for (const d of devs) if (d.ip) byIp.set(d.ip, [...(byIp.get(d.ip) ?? []), d])
-  for (const [ip, list] of byIp) {
+  for (const d of devs) {
+    if (!d.ip) continue
+    const k = (d.found_via ?? 0) + '|' + d.ip
+    byIp.set(k, [...(byIp.get(k) ?? []), d])
+  }
+  for (const [k, list] of byIp) {
+    const ip = k.split('|')[1]
     if (list.length < 2) continue
     const ids = list.map((d) => d.id).sort((a, b) => a - b)
     drafts.push({

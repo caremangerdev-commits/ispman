@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 
 import { DeviceManager } from '@/components/network/DeviceManager'
-import { DiscoveryPanel } from '@/components/network/DiscoveryPanel'
+import { DevicesV2 } from '@/components/network/DevicesV2'
 import { listSites } from '@/lib/data/sites'
 import { listRouterTunnels } from '@/lib/data/tunnels'
 import { isDemoCompany } from '@/lib/demo'
@@ -32,20 +32,20 @@ export default async function DevicesPage() {
   )
   if (!preview) return manager
 
-  // The upgraded Network pages (migration 0094 switch): discovery and
-  // "Needs your help" above the list.
-  const [jobs, help, tunnels, demo] = await Promise.all([latestJobs(company.id, 1), listHelpItems(company.id), listRouterTunnels(company.id), isDemoCompany(company.id)])
+  // The upgraded Network pages (migration 0094 switch): the Devices page as
+  // agreed with ChatGPT — inventory, newly discovered, needs help, history,
+  // ignored — and the one equipment panel.
+  const [jobs, help, tunnels, demo] = await Promise.all([latestJobs(company.id, 20), listHelpItems(company.id), listRouterTunnels(company.id), isDemoCompany(company.id)])
   return (
-    <div className="space-y-6">
-      <DiscoveryPanel
-        latest={jobs[0] ?? null}
-        routers={tunnels.filter((t) => !t.revokedAt).map((t) => ({ id: t.id, name: t.name }))}
-        help={help}
-        sites={siteOptions}
-        canManage={canManage}
-        demo={demo}
-      />
-      {manager}
-    </div>
+    <DevicesV2
+      rows={rows}
+      sites={siteOptions}
+      canManage={canManage}
+      latest={jobs[0] ?? null}
+      jobs={jobs}
+      help={help}
+      routers={tunnels.filter((t) => !t.revokedAt).map((t) => ({ id: t.id, name: t.name }))}
+      demo={demo}
+    />
   )
 }

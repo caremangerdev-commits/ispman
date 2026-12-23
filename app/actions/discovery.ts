@@ -210,3 +210,54 @@ export async function quickAddSite(name: string): Promise<{ ok: true; id: number
   if (error) return { ok: false, error: 'Could not add the site: ' + error.message }
   return { ok: true, id: (data as { id: number }).id, name: (data as { name: string }).name }
 }
+
+/* ------------------------- Equipment panel (phase 3) ------------------------- */
+
+export async function loadEquipment(type: string, id: number) {
+  const session = await viewer()
+  if (!session) return null
+  if (!['router', 'olt', 'device'].includes(type)) return null
+  const { equipmentDetail } = await import('@/lib/network/equipment')
+  return equipmentDetail(session.company.id, { type: type as 'router' | 'olt' | 'device', id: Number(id) })
+}
+
+/** "Ignore": off the list, and discovery does not add it back. */
+export async function ignoreDevices(ids: number[]): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const { deleteDevice } = await import('@/lib/data/devices')
+  let n = 0
+  for (const id of ids.map(Number).filter(Number.isInteger).slice(0, 500)) if (await deleteDevice(session.company.id, id)) n += 1
+  await syncHelpItems(session.company.id)
+  revalidatePath(DEVICES)
+  return { ok: true, message: n === 1 ? 'Ignored.' : n + ' ignored.' }
+}
+
+export async function listIgnored(): Promise<{ mac: string; since: string; seen: string | null }[]> {
+  const session = await viewer()
+  if (!session) return []
+  const db = tenantClient()
+  const { data } = await db.from('network_device_dismissed').select('mac, created_at').eq('company_id', session.company.id).order('created_at', { ascending: false }).limit(500)
+  const rows = (data ?? []) as { mac: string; created_at: string }[]
+  const { data: obs } = await db
+    .from('network_observations')
+    .select('subject, data')
+    .eq('company_id', session.company.id)
+    .in('subject', rows.map((r) => 'mac:' + r.mac.toUpperCase()))
+    .limit(1000)
+  const what = new Map<string, string>()
+  for (const o of (obs ?? []) as { subject: string; data: { identity?: string; address?: string } }[]) {
+    const label = o.data?.identity || o.data?.address
+    if (label && !what.has(o.subject)) what.set(o.subject, label)
+  }
+  return rows.map((r) => ({ mac: r.mac, since: r.created_at, seen: what.get('mac:' + r.mac.toUpperCase()) ?? null }))
+}
+
+/** "Bring back": discovery may list it again on its next pass. */
+export async function restoreIgnored(mac: string): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  await tenantClient().from('network_device_dismissed').delete().eq('company_id', session.company.id).eq('mac', String(mac).toUpperCase())
+  revalidatePath(DEVICES)
+  return { ok: true, message: 'It will be listed again after the next discovery.' }
+}

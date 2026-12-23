@@ -101,6 +101,9 @@ export async function buildInventory(companyId: number): Promise<{ rows: Invento
       siteId: placed.devices.get(d.id) ?? null,
       linksToSiteId: placed.linksTo.get(d.id) ?? null,
       snmp: snmp.get(d.id) ?? null,
+      reviewed: d.reviewedAt !== null,
+      version: d.version,
+      serial: d.serial ?? null,
     })
   }
 

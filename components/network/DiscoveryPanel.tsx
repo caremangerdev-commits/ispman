@@ -74,7 +74,7 @@ const readDismissed = () => {
 }
 
 export function DiscoveryPanel({
-  latest, routers, help, sites, canManage, demo = false,
+  latest, routers, help, sites, canManage, demo = false, showHelp = true, onReviewHelp,
 }: {
   latest: DiscoveryJob | null
   routers: { id: number; name: string }[]
@@ -82,6 +82,10 @@ export function DiscoveryPanel({
   sites: SiteOption[]
   canManage: boolean
   demo?: boolean
+  /** False when the page shows the help list in its own tab. */
+  showHelp?: boolean
+  /** "Review network issues" on a page with tabs: switch to the help tab. */
+  onReviewHelp?: () => void
 }) {
   const router = useRouter()
   const [job, setJob] = useState<DiscoveryJob | null>(latest)
@@ -91,7 +95,10 @@ export function DiscoveryPanel({
   const [msg, setMsg] = useState<string | null>(null)
   const [pending, start] = useTransition()
 
-  useEffect(() => setDismissed(readDismissed()), [])
+  useEffect(() => {
+    const t = setTimeout(() => setDismissed(readDismissed()), 0)
+    return () => clearTimeout(t)
+  }, [])
   useEffect(() => {
     if (!job || done(job)) return
     const t = setInterval(async () => {
@@ -117,7 +124,7 @@ export function DiscoveryPanel({
       {running ? (
         <Progress job={job} demo={demo} collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} onStop={() => start(async () => { await stopDiscovery(job.id) })} canManage={canManage} pending={pending} />
       ) : showResults ? (
-        <Results job={job} demo={demo} openHelp={help.filter((h) => h.status === 'open').length} onDone={dismiss} />
+        <Results job={job} demo={demo} openHelp={help.filter((h) => h.status === 'open').length} onDone={dismiss} onReviewHelp={onReviewHelp} />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-800 bg-gray-900 px-4 py-3">
           <div className="min-w-0">
@@ -143,7 +150,7 @@ export function DiscoveryPanel({
 
       {msg ? <p className="text-xs text-red-400">{msg}</p> : null}
 
-      <NeedsHelp items={help} sites={sites} canManage={canManage} />
+      {showHelp ? <NeedsHelp items={help} sites={sites} canManage={canManage} /> : null}
 
       {starting ? (
         <StartModal
@@ -286,7 +293,7 @@ function Progress({
   )
 }
 
-function Results({ job, demo, openHelp, onDone }: { job: DiscoveryJob; demo: boolean; openHelp: number; onDone: () => void }) {
+function Results({ job, demo, openHelp, onDone, onReviewHelp }: { job: DiscoveryJob; demo: boolean; openHelp: number; onDone: () => void; onReviewHelp?: () => void }) {
   const bad = job.status === 'failed' || job.status === 'cancelled'
   const added = job.counts.added ?? 0
   return (
@@ -323,7 +330,11 @@ function Results({ job, demo, openHelp, onDone }: { job: DiscoveryJob; demo: boo
             {added > 0 ? (
               <a href="#new" className={primary}>Review new equipment</a>
             ) : openHelp > 0 ? (
-              <a href="#help" className={primary}>Review network issues</a>
+              onReviewHelp ? (
+                <button type="button" className={primary} onClick={onReviewHelp}>Review network issues</button>
+              ) : (
+                <a href="#help" className={primary}>Review network issues</a>
+              )
             ) : (
               <button type="button" className={primary} onClick={onDone}>Done</button>
             )}
@@ -336,7 +347,7 @@ function Results({ job, demo, openHelp, onDone }: { job: DiscoveryJob; demo: boo
 
 /* ------------------------------ Needs your help ------------------------------ */
 
-function NeedsHelp({ items, sites, canManage }: { items: HelpItem[]; sites: SiteOption[]; canManage: boolean }) {
+export function NeedsHelp({ items, sites, canManage }: { items: HelpItem[]; sites: SiteOption[]; canManage: boolean }) {
   const [showLater, setShowLater] = useState(false)
   const [task, setTask] = useState<HelpProblem | null>(null)
   const open = items.filter((i) => i.status === 'open')

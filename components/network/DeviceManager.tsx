@@ -56,6 +56,10 @@ export type InventoryRow = {
   linksToSiteId: number | null
   /** Radios with SNMP turned on through ISPMan: the last reading. */
   snmp?: SnmpSummary | null
+  /** Upgraded pages: false for equipment nobody has looked at yet. */
+  reviewed?: boolean
+  version?: string | null
+  serial?: string | null
 }
 
 export type SnmpSummary = {

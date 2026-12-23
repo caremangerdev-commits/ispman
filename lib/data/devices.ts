@@ -20,6 +20,12 @@ export type NetworkDevice = {
   notes: string | null
   /** 'ap' or 'station', read from the radio itself; null when not read. */
   radioMode: string | null
+  /** Migration 0095: when a person looked at it. Null: newly discovered. */
+  reviewedAt?: string | null
+  /** Migration 0094. */
+  serial?: string | null
+  modelKey?: string | null
+  identifiedBy?: string | null
 }
 
 type Row = {
@@ -36,9 +42,15 @@ type Row = {
   source: string
   notes: string | null
   radio_mode?: string | null
+  reviewed_at?: string | null
+  serial?: string | null
+  model_key?: string | null
+  identified_by?: string | null
 }
 
-const COLUMNS = 'id, kind, name, brand, model, ip, mac, version, found_via, found_on, source, notes, radio_mode'
+const BASE = 'id, kind, name, brand, model, ip, mac, version, found_via, found_on, source, notes, radio_mode'
+// Migrations 0094/0095; read without them before those run.
+const COLUMNS = BASE + ', reviewed_at, serial, model_key, identified_by'
 
 const toDevice = (r: Row): NetworkDevice => ({
   id: r.id,
@@ -54,6 +66,10 @@ const toDevice = (r: Row): NetworkDevice => ({
   source: r.source === 'discovered' ? 'discovered' : 'manual',
   notes: r.notes,
   radioMode: r.radio_mode ?? null,
+  reviewedAt: r.reviewed_at === undefined ? r.reviewed_at : r.reviewed_at,
+  serial: r.serial ?? null,
+  modelKey: r.model_key ?? null,
+  identifiedBy: r.identified_by ?? null,
 })
 
 /** Null means migration 0056 is not applied. */
@@ -61,18 +77,15 @@ export async function listDevices(companyId: number): Promise<NetworkDevice[] | 
   const out: NetworkDevice[] = []
   const page = 1000
   for (let from = 0; ; from += page) {
-    const { data, error } = await tenantClient()
-      .from('network_devices')
-      .select(COLUMNS)
-      .eq('company_id', companyId)
-      .order('kind')
-      .order('name')
-      .range(from, from + page - 1)
+    const read = (cols: string) =>
+      tenantClient().from('network_devices').select(cols).eq('company_id', companyId).order('kind').order('name').range(from, from + page - 1)
+    let { data, error } = await read(COLUMNS)
+    if (error && error.code === '42703') ({ data, error } = await read(BASE))
     if (error) {
       if (error.code === 'PGRST205' || error.code === '42P01') return null
       throw new Error('Could not load devices: ' + error.message)
     }
-    const rows = (data ?? []) as Row[]
+    const rows = (data ?? []) as unknown as Row[]
     out.push(...rows.map(toDevice))
     if (rows.length < page) break
   }
