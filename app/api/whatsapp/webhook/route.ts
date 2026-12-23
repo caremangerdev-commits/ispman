@@ -37,7 +37,7 @@ type WaValue = {
   metadata?: { phone_number_id?: string }
   contacts?: { wa_id: string; profile?: { name?: string } }[]
   messages?: WaMessage[]
-  statuses?: { id: string; status: string; errors?: { title?: string }[] }[]
+  statuses?: { id: string; status: string; errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[] }[]
 }
 
 export async function POST(req: Request) {
@@ -65,6 +65,7 @@ export async function POST(req: Request) {
         if (mine && v.metadata?.phone_number_id && v.metadata.phone_number_id !== mine) continue
 
         for (const s of v.statuses ?? []) {
+          if (s.status === 'failed') console.warn('[whatsapp] message', s.id, 'failed:', JSON.stringify(s.errors ?? []))
           await admin
             .from('whatsapp_messages')
             .update({ status: s.status + (s.errors?.[0]?.title ? ': ' + s.errors[0].title : '') })
