@@ -1,26 +1,23 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { waConfig } from './config'
 
 /**
  * WhatsApp Cloud API, for ISPMan's own number (not a tenant's).
  *
- * Settings come from the server's environment:
- *   WA_PHONE_NUMBER_ID  the sending number's id in Meta
- *   WA_TOKEN            access token for the ISPMan Messaging app
- *   WA_APP_SECRET       the app secret; signs every webhook Meta sends
- *   WA_VERIFY_TOKEN     the word Meta echoes back once when the webhook is set up
+ * Settings (lib/whatsapp/config.ts):
+ *   WA_PHONE_NUMBER_ID  the sending number's id in Meta (server environment)
+ *   WA_VERIFY_TOKEN     the word Meta echoes back once when the webhook is set up (environment)
+ *   access token        pasted on Platform → WhatsApp (or WA_TOKEN)
+ *   app secret          pasted on Platform → WhatsApp (or WA_APP_SECRET); signs every webhook Meta sends
  */
 
 const GRAPH = 'https://graph.facebook.com/v25.0'
 
-export function whatsappReady(): boolean {
-  return Boolean(process.env.WA_PHONE_NUMBER_ID && process.env.WA_TOKEN)
-}
-
 /** True when the body really came from Meta (X-Hub-Signature-256). */
-export function signedByMeta(rawBody: string, header: string | null): boolean {
-  const secret = process.env.WA_APP_SECRET
+export async function signedByMeta(rawBody: string, header: string | null): Promise<boolean> {
+  const secret = (await waConfig()).appSecret
   if (!secret || !header?.startsWith('sha256=')) return false
   const want = Buffer.from(createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex'))
   const got = Buffer.from(header.slice(7))
@@ -31,11 +28,12 @@ export type Button = { id: string; title: string }
 export type ListRow = { id: string; title: string; description?: string }
 
 async function post(payload: Record<string, unknown>): Promise<{ ok: boolean; id?: string; error?: string }> {
-  if (!whatsappReady()) return { ok: false, error: 'WhatsApp is not set up on the server' }
+  const cfg = await waConfig()
+  if (!cfg.phoneNumberId || !cfg.token) return { ok: false, error: 'The access token is not saved yet (Platform → WhatsApp)' }
   try {
-    const res = await fetch(GRAPH + '/' + process.env.WA_PHONE_NUMBER_ID + '/messages', {
+    const res = await fetch(GRAPH + '/' + cfg.phoneNumberId + '/messages', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + process.env.WA_TOKEN, 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer ' + cfg.token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ messaging_product: 'whatsapp', ...payload }),
       signal: AbortSignal.timeout(15_000),
     })

@@ -2,6 +2,7 @@ import { after, NextResponse } from 'next/server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { markRead, signedByMeta } from '@/lib/whatsapp/cloud'
+import { waConfig } from '@/lib/whatsapp/config'
 import { handleIncoming } from '@/lib/whatsapp/lead-bot'
 
 /**
@@ -17,7 +18,7 @@ import { handleIncoming } from '@/lib/whatsapp/lead-bot'
 
 export async function GET(req: Request) {
   const u = new URL(req.url)
-  const want = process.env.WA_VERIFY_TOKEN
+  const want = (await waConfig()).verifyToken
   if (want && u.searchParams.get('hub.mode') === 'subscribe' && u.searchParams.get('hub.verify_token') === want) {
     return new NextResponse(u.searchParams.get('hub.challenge') ?? '', { status: 200, headers: { 'Content-Type': 'text/plain' } })
   }
@@ -41,7 +42,7 @@ type WaValue = {
 
 export async function POST(req: Request) {
   const raw = await req.text()
-  if (!signedByMeta(raw, req.headers.get('x-hub-signature-256'))) {
+  if (!(await signedByMeta(raw, req.headers.get('x-hub-signature-256')))) {
     console.warn('[whatsapp] webhook with a bad or missing signature')
     return new NextResponse('Bad signature', { status: 401 })
   }
@@ -60,7 +61,7 @@ export async function POST(req: Request) {
         const v = change.value
         if (change.field !== 'messages' || !v) continue
         // Only our own number (a test number shares the app).
-        const mine = process.env.WA_PHONE_NUMBER_ID
+        const mine = (await waConfig()).phoneNumberId
         if (mine && v.metadata?.phone_number_id && v.metadata.phone_number_id !== mine) continue
 
         for (const s of v.statuses ?? []) {

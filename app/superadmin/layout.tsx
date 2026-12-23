@@ -47,6 +47,9 @@ export default async function SuperAdminLayout({ children }: { children: ReactNo
           <Link href="/superadmin/demo" className="rounded-md px-3 py-1.5 text-gray-300 transition hover:bg-gray-800">
             Demo access
           </Link>
+          <Link href="/superadmin/whatsapp" className="rounded-md px-3 py-1.5 text-gray-300 transition hover:bg-gray-800">
+            WhatsApp
+          </Link>
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
