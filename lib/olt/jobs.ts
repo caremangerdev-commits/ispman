@@ -288,6 +288,21 @@ async function cardReplace(jobId: number, companyId: number, oltId: number, slot
     await update(jobId, { step: 'Putting back ' + onus.size + ' ONUs and their settings' })
     const refused = await script(s, restore, (done) => update(jobId, { done }))
 
+    // A bigger card's extra ports have no saved setting and start switched off,
+    // so an SFP put in them shows no light (Ezmze, 22 Dec 2026: ports 9-16 of
+    // a new 16-port card). Switch on every port the old setting did not cover.
+    const covered = new Set(
+      restore.map((l) => /^interface gpon-olt_1\/\d+\/(\d+)/.exec(l)?.[1]).filter(Boolean) as string[]
+    )
+    const extra: string[] = []
+    for (let p = 1; p <= (now?.ports ?? 0); p += 1) {
+      if (!covered.has(String(p))) extra.push('interface gpon-olt_1/' + slot + '/' + p, 'no shutdown', 'exit')
+    }
+    if (extra.length) {
+      await update(jobId, { step: 'Switching on the new ports' })
+      refused.push(...(await script(s, extra, async () => {})))
+    }
+
     // ONUs that came back with no ONU-side settings get the OLT's common set.
     await update(jobId, { step: 'Checking every ONU has its settings', done: 0, total: onus.size })
     const now2 = await readOnuSettings(s, [...onus.keys()], (done) => update(jobId, { done }))
