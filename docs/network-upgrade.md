@@ -286,3 +286,17 @@ before any retry after a timeout; verify config and service; decide whether
 rollback is safe before trying; after a server restart, recover jobs without
 replaying commands. Capability states shown per OLT: supported and tested,
 read-only, untested, not supported by ISPMan, not supported by the hardware.
+
+## Phase 4 review (ChatGPT, 23 Dec 2026) and what was done
+
+Score 8/10 (functionality 9, visual 7). Applied the same day:
+- Nodes 216px, hardware picture (wide panel for routers/switches/OLTs, square for radios), 13px name, 11px model/status; semantic zoom in three levels; selected 2px blue; offline red border.
+- Lines: rounded right-angle, 2px, no arrowheads; confirmed solid slate, possible dashed slate, conflict amber with a warning label, access dotted blue; 18px hit area; selected 3px blue; port names on selection or close zoom. Colour never follows equipment health.
+- Edit map mode: moving and connecting only there.
+- Health strip replaces KPI cards; map fills the screen; full screen; dotted grid; minimap over 60 nodes; customer equipment and access paths off by default; Arrange automatically behind More, confirmed when places were moved by hand.
+- Side panel 288px, collapsible; health counts; coverage = infrastructure with at least one known connection; problems focus their equipment; legend folds after the first visit; phones get a Needs help sheet.
+
+West Central: ChatGPT says roll out now as a controlled beta, not to every ISP. Checklist: discovery read-only; tenant isolation and permissions; map with all equipment; customer grouping; no invented connections; the five extra routers; manual connections survive scans; phone performance; switching the feature off restores the old pages; watch discovery failures and server load.
+WCN map data measured 23 Dec: 349 rows, 58 infrastructure nodes, 17 with a known connection (29%), 291 customer devices not drawn (parent unknown), 14 links, built in about 0.4s, 29 KB.
+
+Phase 4.1 (before Phase 5): the five extra MikroTik routers; switch forwarding tables; AP station MACs to customer radios; both ends of backhaul links; ONU-to-OLT grouping without inventing splitters; equipment behind secondary routers and management VLANs.
