@@ -7,6 +7,7 @@ import { listOlts } from '@/lib/data/olts'
 import { sitePlacement } from '@/lib/data/sites'
 import { listRouterTunnels } from '@/lib/data/tunnels'
 import { radioReadings } from '@/lib/network/radio-jobs'
+import { tenantClient } from '@/lib/supabase/tenant'
 import { readHandshakes } from '@/lib/tunnels/server'
 import { tunnelStatus } from '@/lib/tunnels/status'
 
@@ -38,6 +39,11 @@ export async function buildInventory(companyId: number): Promise<{ rows: Invento
 
   const routerName = new Map(tunnels.map((t) => [t.id, t.name]))
   const rows: InventoryRow[] = []
+  // What each router reports about itself (migration 0100), else the model of
+  // the same router seen a second time as equipment.
+  const boards = await routerBoards(companyId)
+  const twinModel = new Map<number, string>()
+  for (const d of devices ?? []) if (d.sameAsRouter && d.model) twinModel.set(d.sameAsRouter, d.model.replace(/^MikroTik\s+/i, ''))
 
   for (const t of tunnels) {
     if (t.revokedAt) continue
@@ -47,7 +53,7 @@ export async function buildInventory(companyId: number): Promise<{ rows: Invento
       kind: 'router',
       name: t.name,
       brand: 'MikroTik',
-      model: null,
+      model: boards.get(t.id) ?? twinModel.get(t.id) ?? null,
       ip: t.tunnelIp,
       mac: null,
       where: null,
@@ -81,6 +87,8 @@ export async function buildInventory(companyId: number): Promise<{ rows: Invento
   }
 
   for (const d of devices ?? []) {
+    // A connected router seen a second time: shown once, as the router.
+    if (d.sameAsRouter && routerName.has(d.sameAsRouter)) continue
     const via = d.foundVia ? routerName.get(d.foundVia) : null
     rows.push({
       key: 'device-' + d.id,
@@ -108,4 +116,10 @@ export async function buildInventory(companyId: number): Promise<{ rows: Invento
   }
 
   return { rows, ready: devices !== null }
+}
+
+async function routerBoards(companyId: number): Promise<Map<number, string>> {
+  const { data, error } = await tenantClient().from('router_tunnels').select('id, board').eq('company_id', companyId)
+  if (error) return new Map()
+  return new Map(((data ?? []) as { id: number; board: string | null }[]).filter((r) => r.board).map((r) => [r.id, r.board as string]))
 }

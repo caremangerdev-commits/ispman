@@ -108,15 +108,19 @@ export async function learnWiring(router: PollTarget): Promise<void> {
   // Links: what answered on each port, and which OLT is behind which port.
   const [{ data: tunnels }, { data: devices }, { data: olts }] = await Promise.all([
     db.from('router_tunnels').select('id, name').eq('company_id', router.companyId).is('revoked_at', null),
-    db.from('network_devices').select('id, mac, ip').eq('company_id', router.companyId).limit(5000),
+    db.from('network_devices').select('id, mac, ip, kind, customer_id, same_as_router').eq('company_id', router.companyId).limit(5000),
     db.from('olts').select('id, mgmt_ip').eq('company_id', router.companyId),
   ])
   const routerByName = new Map(((tunnels ?? []) as { id: number; name: string }[]).map((t) => [t.name.trim().toLowerCase(), t.id]))
-  const deviceByMac = new Map<string, number>()
-  const deviceByIp = new Map<string, number>()
-  for (const d of (devices ?? []) as { id: number; mac: string | null; ip: string | null }[]) {
-    if (d.mac) deviceByMac.set(d.mac.toUpperCase(), d.id)
-    if (d.ip) deviceByIp.set(d.ip, d.id)
+  type Dev = { id: number; mac: string | null; ip: string | null; kind: string; customer_id: number | null; same_as_router: number | null }
+  const devList = (devices ?? []) as Dev[]
+  // A connected router recorded a second time is the router (migration 0100).
+  const endOf = (d: Dev): End => (d.same_as_router ? { type: 'router', id: d.same_as_router } : { type: 'device', id: d.id })
+  const deviceByMac = new Map<string, End>()
+  const deviceByIp = new Map<string, End>()
+  for (const d of devList) {
+    if (d.mac) deviceByMac.set(d.mac.toUpperCase(), endOf(d))
+    if (d.ip) deviceByIp.set(d.ip, endOf(d))
   }
   const hostPort = new Map(hosts.map((h) => [h.mac, h.port]))
   const found: Parameters<typeof addDiscoveredLinks>[1] = []
@@ -124,10 +128,9 @@ export async function learnWiring(router: PollTarget): Promise<void> {
   const label = router.name ?? 'Router'
   for (const [port, n] of answer) {
     const asRouter = n.identity ? routerByName.get(n.identity.trim().toLowerCase()) : undefined
-    const asDevice = (n.mac && deviceByMac.get(n.mac)) || (n.address && deviceByIp.get(n.address)) || undefined
-    const down: End | null =
-      asRouter != null ? { type: 'router', id: asRouter } : asDevice != null ? { type: 'device', id: asDevice } : null
-    if (down) {
+    const asDevice = (n.mac && deviceByMac.get(n.mac.toUpperCase())) || (n.address && deviceByIp.get(n.address)) || undefined
+    const down: End | null = asRouter != null ? { type: 'router', id: asRouter } : asDevice ?? null
+    if (down && !(down.type === 'router' && down.id === router.tunnelId)) {
       found.push({
         up, upPort: port, down, downPort: n.theirPort, label,
         evidence: [{ source: 'neighbour', detail: (n.identity ?? 'It') + ' announced itself on ' + label + ' ' + port, at: now }],
@@ -143,6 +146,42 @@ export async function learnWiring(router: PollTarget): Promise<void> {
         evidence: [{ source: 'bridge_host', detail: 'OLT address ' + o.mgmt_ip + ' seen behind ' + label + ' ' + port, at: now }],
       })
     }
+  }
+
+  // Network equipment (not customers') heard behind a port but not yet on the
+  // map: a POSSIBLE connection to the last known piece of equipment out that
+  // port (the far end of a radio link, a switch), or to the port itself when
+  // nothing is known there. Shown dashed, labelled "possible"; never moved
+  // over a connection someone confirmed (addDiscoveredLinks never moves).
+  const existing = (await listLinks(router.companyId)) ?? []
+  const linkedDown = new Set(existing.map((l) => endKey(l.down)))
+  const kindOf = new Map(devList.map((d) => ['device-' + d.id, d.kind]))
+  const passOn = (e: End) => e.type === 'device' && ['backhaul', 'switch'].includes(kindOf.get(endKey(e)) ?? '')
+  const lastOutPort = (port: string): End => {
+    let at: End | undefined = existing.find((l) => l.up.type === 'router' && l.up.id === router.tunnelId && l.upPort === port)?.down
+    if (!at) return up
+    // Follow single onward hops through radios and switches.
+    for (let i = 0; i < 6 && passOn(at); i++) {
+      const from: End = at
+      const next = existing.filter((l) => endKey(l.up) === endKey(from) && passOn(l.down))
+      if (next.length !== 1) break
+      at = next[0].down
+    }
+    return at
+  }
+  const arpMac = new Map(arp.map((a) => [a.address, a.mac]))
+  for (const d of devList) {
+    if (d.customer_id || d.same_as_router || !['ap', 'backhaul', 'switch', 'router'].includes(d.kind)) continue
+    if (linkedDown.has(endKey({ type: 'device', id: d.id }))) continue
+    const mac = (d.mac ?? (d.ip ? arpMac.get(d.ip) : undefined))?.toUpperCase()
+    const port = mac ? hostPort.get(mac) : undefined
+    if (!port) continue
+    const parent = lastOutPort(port)
+    if (parent.type === 'device' && parent.id === d.id) continue
+    found.push({
+      up: parent, upPort: parent.type === 'router' ? port : null, down: { type: 'device', id: d.id }, downPort: null, label,
+      evidence: [{ source: 'bridge_host', detail: (d.ip ?? mac) + ' seen behind ' + label + ' ' + port, at: now }],
+    })
   }
   try {
     await addDiscoveredLinks(router.companyId, found)

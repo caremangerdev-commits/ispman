@@ -26,6 +26,8 @@ export type NetworkDevice = {
   serial?: string | null
   modelKey?: string | null
   identifiedBy?: string | null
+  /** Migration 0100: this record is a connected router seen a second time. */
+  sameAsRouter?: number | null
 }
 
 type Row = {
@@ -46,11 +48,12 @@ type Row = {
   serial?: string | null
   model_key?: string | null
   identified_by?: string | null
+  same_as_router?: number | null
 }
 
 const BASE = 'id, kind, name, brand, model, ip, mac, version, found_via, found_on, source, notes, radio_mode'
 // Migrations 0094/0095; read without them before those run.
-const COLUMNS = BASE + ', reviewed_at, serial, model_key, identified_by'
+const COLUMNS = BASE + ', reviewed_at, serial, model_key, identified_by, same_as_router'
 
 const toDevice = (r: Row): NetworkDevice => ({
   id: r.id,
@@ -70,6 +73,7 @@ const toDevice = (r: Row): NetworkDevice => ({
   serial: r.serial ?? null,
   modelKey: r.model_key ?? null,
   identifiedBy: r.identified_by ?? null,
+  sameAsRouter: r.same_as_router ?? null,
 })
 
 /** Null means migration 0056 is not applied. */

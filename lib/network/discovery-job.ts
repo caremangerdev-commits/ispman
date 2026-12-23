@@ -216,6 +216,7 @@ export async function runJob(companyId: number, id: number): Promise<void> {
           if (me.identity) connected.add(me.identity.trim().toLowerCase())
           me.macs.forEach((m) => selfMacs.add(m))
           me.addresses.forEach((a) => selfIps.add(a))
+          await markSameRouter(companyId, r.tunnelId, me)
         } catch {
           // Unreadable: it is reported below when its own turn comes.
         }
@@ -381,6 +382,7 @@ export async function syncHelpItems(
       .from('network_devices')
       .select('id, name, kind, brand, model, ip, mac, site_id, status, customer_id, radio_login_id, found_via')
       .eq('company_id', companyId)
+      .is('same_as_router', null)
       .limit(5000),
     db().from('device_links').select('id, up_type, up_id, up_port, down_type, down_id, confidence, conflict, conflict_note').eq('company_id', companyId).limit(10000),
   ])
@@ -499,4 +501,27 @@ export async function setHelpLater(companyId: number, id: number, later: boolean
     .update({ status: later ? 'later' : 'open', later_at: later ? new Date().toISOString() : null })
     .eq('company_id', companyId)
     .eq('id', id)
+}
+
+
+/**
+ * A connected router that other routers also see was added a second time as
+ * ordinary equipment. Mark that record as the router (migration 0100) so it
+ * is shown once, and keep what the router says about itself for its picture.
+ * Only ISPMan's own records change; nothing is sent to the router.
+ */
+async function markSameRouter(companyId: number, tunnelId: number, me: { identity: string | null; board: string | null; macs: string[]; addresses: string[] }): Promise<void> {
+  await db().from('router_tunnels').update({ board: me.board, identity: me.identity }).eq('company_id', companyId).eq('id', tunnelId)
+  const ips = me.addresses.filter((a) => !a.startsWith('10.250.'))
+  const ors = [
+    ips.length ? 'ip.in.(' + ips.map((a) => '"' + a + '"').join(',') + ')' : null,
+    me.macs.length ? 'mac.in.(' + me.macs.map((m) => '"' + m + '"').join(',') + ')' : null,
+  ].filter(Boolean)
+  if (!ors.length) return
+  await db()
+    .from('network_devices')
+    .update({ same_as_router: tunnelId })
+    .eq('company_id', companyId)
+    .in('kind', ['router', 'switch', 'other'])
+    .or(ors.join(','))
 }

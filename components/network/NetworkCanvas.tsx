@@ -33,7 +33,7 @@ import type { MapEdge, MapNode, NetworkMapData } from '@/lib/network/map-data'
  */
 
 const NODE_W = 216
-const NODE_H = 128
+const NODE_H = 150
 const elk = new ELK()
 
 const STATUS: Record<MapNode['status'], { label: string; dot: string; text: string }> = {
@@ -91,28 +91,28 @@ function EquipNode({ data, selected }: NodeProps<Node<EquipData>>) {
         </div>
       ) : (
         <div className="p-2.5">
-          <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-gray-500">{KIND_LABEL[data.type === 'device' ? data.kind : data.type] ?? 'Equipment'}</span>
             <span className={'flex items-center gap-1 ' + st.text}><span className={'h-1.5 w-1.5 rounded-full ' + st.dot} />{st.label}</span>
           </div>
           {wide ? (
             <>
-              <span className="mt-1.5 flex h-14 items-center justify-center rounded-md bg-white/90 p-1.5">{pic}</span>
-              <span title={data.name} className="mt-1.5 line-clamp-2 text-[13px] font-semibold leading-tight text-gray-100">{data.name}</span>
-              <span className="block truncate text-[11px] text-gray-400">{data.model ?? 'Model not identified'}</span>
+              <span className="mt-1.5 flex h-12 items-center justify-center rounded-md bg-white/90 p-1">{pic}</span>
+              <span title={data.name} className="mt-1.5 line-clamp-2 text-sm font-semibold leading-tight text-gray-100">{data.name}</span>
+              <span title={data.model ?? undefined} className="block truncate text-xs text-gray-400">{data.model ?? 'Model not identified'}</span>
             </>
           ) : (
             <div className="mt-1.5 flex items-center gap-2.5">
               <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-white/90 p-1">{pic}</span>
               <span className="min-w-0">
-                <span title={data.name} className="line-clamp-2 text-[13px] font-semibold leading-tight text-gray-100">{data.name}</span>
-                <span className="block truncate text-[11px] text-gray-400">{data.model ?? 'Model not identified'}</span>
+                <span title={data.name} className="line-clamp-2 text-sm font-semibold leading-tight text-gray-100">{data.name}</span>
+                <span title={data.model ?? undefined} className="block truncate text-xs text-gray-400">{data.model ?? 'Model not identified'}</span>
               </span>
             </div>
           )}
-          {data.metric ? <span className="mt-1 block truncate text-[11px] text-gray-300">{data.metric}</span> : null}
+          {data.metric ? <span className="mt-1 block truncate text-xs font-medium text-gray-200">{data.metric}</span> : null}
           {level === 2 && (data.ip || data.where) ? (
-            <span className="mt-1 block truncate text-[11px] text-gray-500">{[data.ip, data.where].filter(Boolean).join(', ')}</span>
+            <span className="mt-1 block truncate text-xs text-gray-500">{[data.ip, data.where].filter(Boolean).join(', ')}</span>
           ) : null}
         </div>
       )}
@@ -232,6 +232,18 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const moved = useRef(new Map<string, { x: number; y: number }>())
   const fitted = useRef<string | null>(null)
+  // The map takes the rest of the window, whatever sits above it (banners).
+  const [mapH, setMapH] = useState(640)
+  useEffect(() => {
+    const size = () => {
+      const rect = wrap.current?.getBoundingClientRect()
+      const top = rect ? rect.top + window.scrollY : 200
+      setMapH(Math.max(480, Math.round(window.innerHeight - top - 20)))
+    }
+    const t = setTimeout(size, 0)
+    window.addEventListener('resize', size)
+    return () => { clearTimeout(t); window.removeEventListener('resize', size) }
+  }, [view, railOpen])
 
   // Remembered per browser: the rail folded away; the legend after a first visit.
   useEffect(() => {
@@ -509,7 +521,8 @@ function Canvas({ data, canManage }: { data: NetworkMapData; canManage: boolean 
         {view === 'list' ? (
           <ListView data={data} onOpen={setOpen} />
         ) : (
-          <div ref={wrap} className={'h-[calc(100vh-190px)] min-h-[480px] overflow-hidden rounded-xl border bg-gray-950 ' + (editing ? 'border-blue-600/60' : 'border-gray-800')}>
+          <div ref={wrap} style={{ height: mapH }} className={'overflow-hidden rounded-xl border bg-gray-950 ' + (editing ? 'border-blue-600/60' : 'border-gray-800')}>
+            <style>{'.react-flow__edge:hover path.react-flow__edge-path{stroke-width:3px}'}</style>
             <ReactFlow
               nodes={nodesState}
               edges={edges}

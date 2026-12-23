@@ -194,7 +194,7 @@ async function drop(companyId: number, link: DeviceLink): Promise<void> {
  */
 export async function addDiscoveredLinks(
   companyId: number,
-  found: { up: End; upPort: string; down: End; downPort: string | null; evidence?: Evidence[]; label?: string }[]
+  found: { up: End; upPort: string | null; down: End; downPort: string | null; evidence?: Evidence[]; label?: string }[]
 ): Promise<number> {
   if (found.length === 0) return 0
   const links = await listLinks(companyId)

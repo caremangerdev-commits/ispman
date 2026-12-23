@@ -84,6 +84,10 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
     db.from('network_help_items').select('problem, subject').eq('company_id', companyId).eq('status', 'open').limit(5000),
     db.from('discovery_jobs').select('finished_at').eq('company_id', companyId).not('finished_at', 'is', null).order('finished_at', { ascending: false }).limit(1),
   ])
+  // A connected router seen a second time as equipment (migration 0100): its
+  // connections belong to the router.
+  const { data: twins } = await db.from('network_devices').select('id, same_as_router').eq('company_id', companyId).not('same_as_router', 'is', null)
+  const alias = new Map(((twins ?? []) as { id: number; same_as_router: number }[]).map((t) => ['device-' + t.id, 'router-' + t.same_as_router]))
 
   const onuBy = new Map<number, { on: number; all: number }>()
   for (const o of (onus ?? []) as { olt_id: number; online: boolean }[]) {
@@ -98,7 +102,7 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
     medium: string; source: string; evidence: Evidence[] | null; confidence: string | null; last_verified_at: string | null; conflict: boolean | null; conflict_note: string | null
   }
   const ls = (links ?? []) as L[]
-  const keyOf = (t: string, id: number) => t + '-' + id
+  const keyOf = (t: string, id: number) => alias.get(t + '-' + id) ?? t + '-' + id
   const linked = new Set(ls.flatMap((l) => [keyOf(l.up_type, l.up_id), keyOf(l.down_type, l.down_id)]))
 
   const nodes: MapNode[] = []
@@ -148,10 +152,16 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
   }
 
   const edges: MapEdge[] = []
-  for (const l of ls) {
+  const pairSeen = new Set<string>()
+  const rank = (l: L) => (l.conflict ? 0 : l.confidence === 'confirmed' || l.source === 'manual' ? 2 : 1)
+  for (const l of [...ls].sort((a, b) => rank(b) - rank(a))) {
     const s = keyOf(l.up_type, l.up_id)
     const t = keyOf(l.down_type, l.down_id)
-    if (!present.has(s) || !present.has(t)) continue
+    if (!present.has(s) || !present.has(t) || s === t) continue
+    // One line per pair of equipment, whichever way round it was recorded.
+    const pair = [s, t].sort().join('|')
+    if (pairSeen.has(pair)) continue
+    pairSeen.add(pair)
     edges.push({
       id: 'link-' + l.id,
       linkId: l.id,
@@ -166,6 +176,7 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
       conflictNote: l.conflict_note,
     })
   }
+  dropThroughRadios(edges, new Map(nodes.map((n) => [n.key, n.kind])))
   for (const [parent] of customerByParent) {
     if (!present.has(parent)) continue
     edges.push({ id: 'group-' + parent, linkId: null, source: parent, target: 'group-' + parent, sourcePort: null, targetPort: null, state: 'confirmed', medium: 'wireless', evidence: [], lastChecked: null, conflictNote: null })
@@ -214,5 +225,41 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
     },
     lastScan: ((job ?? []) as { finished_at: string }[])[0]?.finished_at ?? null,
     tasks: [...counts.entries()].map(([problem, count]) => ({ problem, count, keys: [...(taskKeys.get(problem) ?? [])] })),
+  }
+}
+
+
+/**
+ * Two routers that talk across bridged radios see each other as neighbours,
+ * so the record has both the radio chain and a direct line between the
+ * routers. The direct line is the same path drawn twice: it is left out when
+ * the two ends are also joined through backhaul radios only.
+ */
+function dropThroughRadios(edges: MapEdge[], kind: Map<string, string>): void {
+  const adj = new Map<string, Set<string>>()
+  const add = (a: string, b: string) => adj.set(a, (adj.get(a) ?? new Set()).add(b))
+  for (const e of edges) { add(e.source, e.target); add(e.target, e.source) }
+  const viaRadios = (from: string, to: string): boolean => {
+    const seen = new Set([from])
+    let frontier = [from]
+    for (let depth = 0; depth < 5 && frontier.length; depth++) {
+      const next: string[] = []
+      for (const n of frontier) {
+        for (const m of adj.get(n) ?? []) {
+          if (n === from && m === to) continue
+          if (m === to && n !== from) return true
+          if (seen.has(m) || kind.get(m) !== 'backhaul') continue
+          seen.add(m)
+          next.push(m)
+        }
+      }
+      frontier = next
+    }
+    return false
+  }
+  for (let i = edges.length - 1; i >= 0; i--) {
+    const e = edges[i]
+    if (kind.get(e.source) === 'backhaul' || kind.get(e.target) === 'backhaul') continue
+    if (viaRadios(e.source, e.target)) edges.splice(i, 1)
   }
 }
