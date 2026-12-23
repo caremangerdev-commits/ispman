@@ -261,3 +261,55 @@ export async function restoreIgnored(mac: string): Promise<DiscoveryResult> {
   revalidatePath(DEVICES)
   return { ok: true, message: 'It will be listed again after the next discovery.' }
 }
+
+/* ------------------------------ The map (phase 4) ------------------------------ */
+
+const OVERVIEW = '/dashboard/network/overview'
+
+export async function saveMapPositions(list: { key: string; x: number; y: number }[]): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const rows = list
+    .filter((p) => /^(router|olt|device|group)-[\w-]+$/.test(p.key) && Number.isFinite(p.x) && Number.isFinite(p.y))
+    .slice(0, 2000)
+    .map((p) => ({ company_id: session.company.id, view: 'topology', node_key: p.key, x: p.x, y: p.y, updated_at: new Date().toISOString() }))
+  if (rows.length) await tenantClient().from('network_map_positions').upsert(rows, { onConflict: 'company_id,view,node_key' })
+  return { ok: true }
+}
+
+export async function resetMapPositions(): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  await tenantClient().from('network_map_positions').delete().eq('company_id', session.company.id).eq('view', 'topology')
+  revalidatePath(OVERVIEW)
+  return { ok: true, message: 'The map has been re-arranged.' }
+}
+
+/** Draw a connection by hand: the upper end feeds the lower one. */
+export async function connectEquipment(up: string, down: string, medium: 'wired' | 'fiber' | 'wireless'): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const parse = (k: string) => {
+    const m = /^(router|olt|device)-(\d+)$/.exec(k)
+    return m ? { type: m[1] as 'router' | 'olt' | 'device', id: Number(m[2]) } : null
+  }
+  const a = parse(up)
+  const b = parse(down)
+  if (!a || !b || (a.type === b.type && a.id === b.id)) return { ok: false, error: 'Choose two different pieces of equipment.' }
+  const { addBelow } = await import('@/lib/network/links')
+  const ok = await addBelow(session.company.id, a, b, ['wired', 'fiber', 'wireless'].includes(medium) ? medium : 'wired')
+  if (!ok) return { ok: false, error: 'Could not add that connection.' }
+  await syncHelpItems(session.company.id)
+  revalidatePath(OVERVIEW)
+  return { ok: true, message: 'Connection added.' }
+}
+
+export async function disconnectLink(linkId: number): Promise<DiscoveryResult> {
+  const session = await manager()
+  if (!session) return { ok: false, error: 'You do not have permission to do that.' }
+  const { removeLink } = await import('@/lib/network/links')
+  if (!(await removeLink(session.company.id, Number(linkId)))) return { ok: false, error: 'That connection was not found.' }
+  await syncHelpItems(session.company.id)
+  revalidatePath(OVERVIEW)
+  return { ok: true, message: 'Connection removed.' }
+}

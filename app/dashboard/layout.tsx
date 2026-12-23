@@ -17,6 +17,7 @@ import { Toast } from '@/components/ui/Toast'
 import { getNotifications } from '@/lib/data/dashboard'
 import { homePathFor } from '@/lib/home'
 import { visibleNav } from '@/lib/navigation'
+import { networkPreview } from '@/lib/network/preview'
 import { can, ROLE_LABELS } from '@/lib/permissions'
 import { displayName, getSession } from '@/lib/session'
 import { routersNeedingSetup } from '@/lib/data/router-readiness'
@@ -33,7 +34,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // settings, every page — follows it. `profile` is untouched by the switch, so
   // the operator is still themselves, with their own role and their own user id.
   const { profile, company, authUser, actingAs, demo } = await getSession()
-  const [{ items, unread }, settings, symbol, cookieStore, needSetup] = await Promise.all([
+  const [{ items, unread }, settings, symbol, cookieStore, needSetup, netPreview] = await Promise.all([
     // No online-payment alerts for a role that may not see a customer's money.
     getNotifications(company.id, { money: can(profile.role, 'view_customer_billing_history') }),
     getGeneralSettings(company.id),
@@ -47,6 +48,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     cookies(),
     // Routers still waiting for their setup command, for people who run it.
     can(profile.role, 'manage_router_tunnels') ? routersNeedingSetup(company.id) : Promise.resolve([]),
+    networkPreview(company.id).catch(() => false),
   ])
 
   const name = displayName(profile)
@@ -80,7 +82,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
       <DrawerBackdrop />
 
       <Sidebar
-        sections={visibleNav(profile.role)}
+        sections={visibleNav(profile.role, { networkPreview: netPreview })}
         companyName={company.name}
         userName={name}
         roleLabel={ROLE_LABELS[profile.role]}

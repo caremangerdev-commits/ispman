@@ -150,6 +150,7 @@ const TITLES: { match: RegExp; title: string }[] = [
   { match: /^\/dashboard\/help(\/[^/]+)?$/, title: 'Help' },
   { match: /^\/dashboard\/network$/, title: 'Network' },
   { match: /^\/dashboard\/network\/devices$/, title: 'Devices' },
+  { match: /^\/dashboard\/network\/overview$/, title: 'Network Overview' },
   { match: /^\/dashboard\/network\/sites$/, title: 'Sites' },
   { match: /^\/dashboard\/network\/sites\/\d+$/, title: 'Site' },
   { match: /^\/dashboard\/network\/olts$/, title: 'OLTs' },
@@ -190,8 +191,16 @@ export function titleForPath(pathname: string): string {
  * permissions AND at least one of its items is individually permitted — so a
  * heading never renders above an empty list.
  */
-export function visibleNav(role: Role): NavSection[] {
-  const sections = SECTIONS.map((section) => ({
+export function visibleNav(role: Role, opts: { networkPreview?: boolean } = {}): NavSection[] {
+  // The upgraded Network pages lead with the map (network upgrade phase 4).
+  const source = opts.networkPreview
+    ? SECTIONS.map((s) =>
+        s.items.some((i) => i.href === '/dashboard/network/devices')
+          ? { ...s, items: [{ label: 'Overview', href: '/dashboard/network/overview', icon: 'network' as const, permission: 'view_network_infrastructure' as const }, ...s.items] }
+          : s
+      )
+    : SECTIONS
+  const sections = source.map((section) => ({
     ...section,
     items: section.items.filter((item) => can(role, item.permission)),
   })).filter((section) => canAny(role, section.requireAny) && section.items.length > 0)

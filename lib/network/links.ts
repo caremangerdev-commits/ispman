@@ -230,6 +230,14 @@ export async function addDiscoveredLinks(
   return added
 }
 
+/** Take one connection off the map; one discovery drew stays off. */
+export async function removeLink(companyId: number, linkId: number): Promise<boolean> {
+  const link = ((await listLinks(companyId)) ?? []).find((l) => l.id === linkId)
+  if (!link) return false
+  await drop(companyId, link)
+  return true
+}
+
 /** Plug a device into a router port, in front of whatever was on it. */
 export async function attachToPort(companyId: number, router: number, port: string, end: End): Promise<boolean> {
   const links = (await listLinks(companyId)) ?? []

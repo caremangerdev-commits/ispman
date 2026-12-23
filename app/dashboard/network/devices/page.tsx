@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: 'Devices · ISPMan' }
 export const dynamic = 'force-dynamic'
 
 /** One list of everything on the network. See lib/network/inventory.ts. */
-export default async function DevicesPage() {
+export default async function DevicesPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { company, profile } = await getSession()
   if (!can(profile.role, 'view_network_infrastructure')) {
     redirect('/dashboard?denied=view_network_infrastructure')
@@ -46,6 +46,7 @@ export default async function DevicesPage() {
       help={help}
       routers={tunnels.filter((t) => !t.revokedAt).map((t) => ({ id: t.id, name: t.name }))}
       demo={demo}
+      initialTab={(await searchParams).tab}
     />
   )
 }

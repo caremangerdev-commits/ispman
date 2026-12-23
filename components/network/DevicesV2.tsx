@@ -57,7 +57,7 @@ function statusOf(r: InventoryRow): { label: string; dot: string } {
 }
 
 export function DevicesV2({
-  rows, sites, canManage, latest, jobs, help, routers, demo,
+  rows, sites, canManage, latest, jobs, help, routers, demo, initialTab,
 }: {
   rows: InventoryRow[]
   sites: SiteOption[]
@@ -67,9 +67,10 @@ export function DevicesV2({
   help: HelpItem[]
   routers: { id: number; name: string }[]
   demo: boolean
+  initialTab?: string
 }) {
   const router = useRouter()
-  const [tab, setTab] = useState<Tab>('inventory')
+  const [tab, setTab] = useState<Tab>(['inventory', 'new', 'help', 'history', 'ignored'].includes(initialTab ?? '') ? (initialTab as Tab) : 'inventory')
   const [scope, setScope] = useState<'infrastructure' | 'customer'>('infrastructure')
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('')
