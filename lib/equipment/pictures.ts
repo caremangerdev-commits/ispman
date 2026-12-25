@@ -7,8 +7,9 @@
  * are only for names that really are the same box (the OLT's "HG8145X6-12" is
  * the EG8145X6; "F660V8.0" is an F660).
  *
- * THE PICTURES ARE ILLUSTRATIONS, not photographs, and their ports are not a
- * verified map of the device. They are shown beside the device's real
+ * RADIO AND ONU PICTURES ARE ILLUSTRATIONS we made, one per real model; OLT
+ * pictures are the makers' own photos (owner, 25 Dec 2026). Ports in a picture
+ * are not a verified map of the device. They are shown beside the device's real
  * readings, never in place of them, and nothing is clickable on them.
  *
  * Radio pictures are cropped to the radio itself: the mounting bracket and
@@ -76,6 +77,9 @@ export const ONUS: Entry[] = [
 export const RADIOS: Entry[] = [
   // Each family's picture also stands in for its other generations (a PowerBeam
   // M5 looks like a PowerBeam 5AC from the street); the card names the real model.
+  // Exact models first: an alias below ("ROCKET", "LITEBEAM") would otherwise claim them.
+  { key: 'LITEAPAC', file: 'ubiquiti-liteap-ac', label: 'LiteAP AC', aliases: ['LAP120'] },
+  { key: 'NANOSTATION5ACLOCO', file: 'ubiquiti-loco5ac', label: 'NanoStation 5AC loco', aliases: ['LOCO5AC', 'NS5ACL'] },
   { key: 'LBE5ACGEN2', file: 'ubiquiti-lbe-5ac-gen2', label: 'LiteBeam 5AC Gen2', aliases: ['LITEBEAM', 'LBE'] },
   { key: 'NBE5ACGEN2', file: 'ubiquiti-nbe-5ac-gen2', label: 'NanoBeam 5AC Gen2', aliases: ['NANOBEAM', 'NBE'] },
   { key: 'PBE5ACGEN2', file: 'ubiquiti-pbe-5ac-gen2', label: 'PowerBeam 5AC Gen2', aliases: ['POWERBEAM', 'PBE'] },
@@ -90,6 +94,7 @@ export const OLTS: Entry[] = [
   { key: 'V1600G2B', file: 'vsol-olt-v1600g2-b', label: 'V-SOL V1600G2-B' },
   { key: 'UFOLT4', file: 'ubiquiti-olt-uf-olt-4', label: 'UFiber OLT' },
   { key: 'MA5800X7', file: 'huawei-olt-ma5800-x7', label: 'Huawei MA5800-X7' },
+  { key: 'MA5800X2', file: 'huawei-olt-ma5800-x2', label: 'Huawei MA5800-X2' },
 ]
 
 /** The longest key the model starts with, or an exact alias. */

@@ -50,7 +50,7 @@ const fromEntry = (e: Entry, kind: EquipmentKind, capabilities: Capability[], ma
 })
 
 const RADIO_MAKER = (e: Entry) => (/^Mimosa/.test(e.label) ? 'Mimosa' : 'Ubiquiti')
-const RADIO_KIND = (e: Entry): EquipmentKind => (/Rocket|B5c/i.test(e.label) ? (/B5c/i.test(e.label) ? 'backhaul' : 'ap') : 'cpe')
+const RADIO_KIND = (e: Entry): EquipmentKind => (/Rocket|LiteAP|B5c/i.test(e.label) ? (/B5c/i.test(e.label) ? 'backhaul' : 'ap') : 'cpe')
 
 export const CATALOGUE: CatalogueModel[] = [
   ...ROUTER_PICTURES.filter((p) => !p.id.endsWith('-legacy')).map<CatalogueModel>((p) => ({
@@ -123,7 +123,13 @@ function typicalPicture(kind: string, brand: string, serial: string): string | n
     case 'cpe':
       return eq(mimosa ? 'mimosa-c5x' : 'ubiquiti-lbe-5ac-gen2')
     case 'olt':
-      return eq('zte-olt-c320')
+      // OLTs use the makers' own photos (owner, 25 Dec 2026).
+      return eq(
+        /huawei/.test(b) ? 'huawei-olt-ma5800-x7'
+        : /c-?data/.test(b) ? 'cdata-olt-fd1608s'
+        : /v-?sol/.test(b) ? 'vsol-olt-v1600g2-b'
+        : 'zte-c320'
+      )
     case 'onu':
     case 'ont': {
       const maker =
