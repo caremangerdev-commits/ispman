@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useState, type FormEvent } from 'react'
 
-import { createClient } from '@/lib/supabase/client'
+import { signInStaff } from '@/app/actions/sign-in'
 
 export function LoginForm({ redirectTo }: { redirectTo: string | null }) {
   const router = useRouter()
@@ -17,14 +17,15 @@ export function LoginForm({ redirectTo }: { redirectTo: string | null }) {
     setLoading(true)
     setError(null)
 
-    const supabase = createClient()
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    })
+    // Signed in on the server, which refuses a run of wrong passwords
+    // (app/actions/sign-in.ts) and writes the session cookies.
+    const result = await signInStaff(email, password).catch(() => ({
+      ok: false as const,
+      error: 'Could not reach ISPMan. Check your connection and try again.',
+    }))
 
-    if (signInError) {
-      setError(signInError.message)
+    if (!result.ok) {
+      setError(result.error)
       setLoading(false)
       return
     }
