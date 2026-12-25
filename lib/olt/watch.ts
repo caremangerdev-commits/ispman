@@ -4,7 +4,7 @@ import { linkOnusToCustomers, type OnuCustomer } from '@/lib/data/customer-devic
 import { blastOutage } from '@/lib/data/incident-notify'
 import { closeIncident, getIncident } from '@/lib/data/incidents'
 import { oltWatchTargets, type OltWatchTarget } from '@/lib/data/olts'
-import { routerLoginFor } from '@/lib/data/router-logins'
+import { oltRouterLogin as routerLoginFor } from '@/lib/olt/demo'
 import { oltForwardPort } from '@/lib/olt/forward'
 import { getOnuAuto, getSignalLevels, setupForPort } from '@/lib/data/olt-defaults'
 import { acsStepFor } from '@/lib/data/onu-config'

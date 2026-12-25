@@ -160,6 +160,9 @@ export async function resetDemoCompany(companyId: number): Promise<number> {
   const { data, error } = await createAdminClient().rpc('demo_reset', { p_company: companyId })
   if (error) throw new Error(error.message)
   try {
+    // The demo OLT keeps a visitor's changes in memory; put it back too.
+    const { resetDemoOlt } = await import('@/lib/olt/demo')
+    resetDemoOlt()
     await restoreRadiusOffsets(companyId)
   } catch (err) {
     console.error('[demo] could not put back the network state:', err instanceof Error ? err.message : String(err))

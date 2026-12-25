@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { oltWithLogin, listOlts } from '@/lib/data/olts'
-import { routerLoginFor } from '@/lib/data/router-logins'
+import { DEMO_OLT_HOST, demoOltConfig, oltRouterLogin as routerLoginFor, runDemoJob } from '@/lib/olt/demo'
 import { oltForwardPort } from '@/lib/olt/forward'
 import { TelnetSession, CliError, type CliTarget } from '@/lib/olt/telnet'
 import type { OltLogin } from '@/lib/olt/types'
@@ -118,6 +118,7 @@ async function storeBackup(companyId: number, oltId: number, config: string, rea
 export async function backupOlt(companyId: number, oltId: number, reason: string, by: string | null): Promise<number> {
   const r = await reach(companyId, oltId)
   if ('error' in r) throw new Error(r.error)
+  if (r.target.host === DEMO_OLT_HOST) return storeBackup(companyId, oltId, demoOltConfig(), reason, by)
   const config = await withSession(r, readConfig)
   if (!/interface |add-card|config-version/.test(config)) throw new Error('The OLT did not print its configuration.')
   return storeBackup(companyId, oltId, config, reason, by)
@@ -433,8 +434,11 @@ export async function startJob(
   const id = Number((data as { id: number }).id)
 
   running.add(oltId)
+  const demo = await reach(companyId, oltId)
   const work =
-    kind === 'card-replace'
+    !('error' in demo) && demo.target.host === DEMO_OLT_HOST
+      ? runDemoJob(kind, params, (patch) => update(id, patch), (config, reason) => storeBackup(companyId, oltId, config, reason, by))
+      : kind === 'card-replace'
       ? cardReplace(id, companyId, oltId, Number(params.slot), by)
       : kind === 'card-prepare'
         ? cardPrepare(id, companyId, oltId, Number(params.slot), by)

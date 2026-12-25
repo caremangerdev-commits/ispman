@@ -2,7 +2,7 @@ import 'server-only'
 
 import { logEvent } from '@/lib/audit'
 import { listOlts, oltWithLogin } from '@/lib/data/olts'
-import { routerLoginFor } from '@/lib/data/router-logins'
+import { oltRouterLogin as routerLoginFor } from '@/lib/olt/demo'
 import { oltFeatures } from '@/lib/olt/features'
 import { oltForwardPort } from '@/lib/olt/forward'
 import { oltDriver } from '@/lib/olt'

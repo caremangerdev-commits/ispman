@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { oltWithLogin } from '@/lib/data/olts'
-import { routerLoginFor } from '@/lib/data/router-logins'
+import { oltRouterLogin as routerLoginFor } from '@/lib/olt/demo'
 import { oltDriver } from '@/lib/olt'
 import { oltForwardPort } from '@/lib/olt/forward'
 import { tenantClient } from '@/lib/supabase/tenant'

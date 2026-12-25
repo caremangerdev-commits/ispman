@@ -9,7 +9,7 @@ import {
   updateOltLogin,
 } from '@/lib/data/olts'
 import { linkOnuToCustomer, linkOnusToCustomers, type OnuCustomer } from '@/lib/data/customer-devices'
-import { routerLoginFor } from '@/lib/data/router-logins'
+import { DEMO_OLT_HOST, oltRouterLogin as routerLoginFor } from '@/lib/olt/demo'
 import { addOltForward, oltForwardPort, removeOltForward } from '@/lib/olt/forward'
 import { findOltsBehind, type FoundOlt } from '@/lib/olt/discover'
 import { missingProfiles, oltBusy, oltSpeedRows, type OltSpeedRow } from '@/lib/olt/plan-speed-apply'
@@ -88,7 +88,8 @@ async function connect(companyId: number, oltId: number): Promise<OltActionResul
 
   const port = oltForwardPort(olt.id)
   try {
-    await addOltForward(router, { id: olt.id, mgmtIp: olt.mgmtIp, cliPort: olt.cliPort })
+    // The demo company's OLT is answered by lib/olt/demo.ts: no router to set up.
+    if (router.tunnelIp !== DEMO_OLT_HOST) await addOltForward(router, { id: olt.id, mgmtIp: olt.mgmtIp, cliPort: olt.cliPort })
     await setOltForward(companyId, olt.id, port, true)
   } catch (err) {
     await setOltForward(companyId, olt.id, port, false)
