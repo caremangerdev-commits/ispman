@@ -9,7 +9,7 @@ import {
 import { DiscoveryPanel, NeedsHelp } from '@/components/network/DiscoveryPanel'
 import type { InventoryRow } from '@/components/network/DeviceManager'
 import { EquipmentPanel } from '@/components/network/EquipmentPanel'
-import { devicePicture } from '@/lib/equipment/catalogue'
+import { devicePicture, isPanelPicture } from '@/lib/equipment/catalogue'
 import type { DiscoveryJob, HelpItem } from '@/lib/network/discovery-job'
 
 /**
@@ -254,7 +254,7 @@ export function DevicesV2({
                           <div className="flex items-center gap-3">
                             <span className="flex h-10 w-12 shrink-0 items-center justify-center rounded-md bg-white/90 p-1">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={pic.src} alt="" className="max-h-full max-w-full object-contain" loading="lazy" />
+                              <img src={pic.src} alt="" className={isPanelPicture(pic.src) ? 'h-full w-full object-cover object-left' : 'max-h-full max-w-full object-contain'} loading="lazy" />
                             </span>
                             <div className="min-w-0">
                               <p className="truncate font-medium text-gray-100">{r.name}</p>

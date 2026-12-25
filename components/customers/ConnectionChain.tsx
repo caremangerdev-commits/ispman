@@ -6,7 +6,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { EquipmentPanel } from '@/components/network/EquipmentPanel'
 import { IpLink } from '@/components/ui/IpLink'
 import type { CustomerDevice } from '@/lib/data/customer-devices'
-import { devicePicture } from '@/lib/equipment/catalogue'
+import { devicePicture, isPanelPicture } from '@/lib/equipment/catalogue'
 import type { CustomerAccessPoint } from '@/lib/network/site-radios'
 
 /**
@@ -55,7 +55,7 @@ function EquipBox({ box }: { box: Box | null }) {
           aria-label={clickable ? 'Open ' + box.name : undefined}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={box.picture} alt="" className="max-h-full max-w-full object-contain" />
+          <img src={box.picture} alt="" className={isPanelPicture(box.picture) ? 'h-full w-full object-cover object-left' : 'max-h-full max-w-full object-contain'} />
         </button>
       ) : null}
       <div className="min-w-0">

@@ -155,3 +155,12 @@ export function devicePicture(
   if (typical) return { src: typical.endsWith('.svg') ? typical : typical + (size === 'full' ? '.webp' : '-sm.webp'), known: false }
   return { src: silhouette(d.kind), known: false }
 }
+
+/**
+ * Rack equipment (routers, switches, OLTs) is drawn as a long front panel. In
+ * a small square it would shrink to a thin line, so small boxes show it
+ * filled and cropped from the left, where the ports are.
+ */
+export function isPanelPicture(src: string): boolean {
+  return src.startsWith('/routers/') || /olt|c320|ma5800|v1600/i.test(src)
+}
