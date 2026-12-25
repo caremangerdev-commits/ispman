@@ -79,6 +79,7 @@ export const RADIOS: Entry[] = [
   // M5 looks like a PowerBeam 5AC from the street); the card names the real model.
   // Exact models first: an alias below ("ROCKET", "LITEBEAM") would otherwise claim them.
   { key: 'LITEAPAC', file: 'ubiquiti-liteap-ac', label: 'LiteAP AC', aliases: ['LAP120'] },
+  { key: 'ROCKET5ACLITE', file: 'ubiquiti-rocket-5ac-lite', label: 'Rocket 5AC Lite', aliases: ['R5ACLITE'] },
   { key: 'NANOSTATION5ACLOCO', file: 'ubiquiti-loco5ac', label: 'NanoStation 5AC loco', aliases: ['LOCO5AC', 'NS5ACL'] },
   { key: 'LBE5ACGEN2', file: 'ubiquiti-lbe-5ac-gen2', label: 'LiteBeam 5AC Gen2', aliases: ['LITEBEAM', 'LBE'] },
   { key: 'NBE5ACGEN2', file: 'ubiquiti-nbe-5ac-gen2', label: 'NanoBeam 5AC Gen2', aliases: ['NANOBEAM', 'NBE'] },

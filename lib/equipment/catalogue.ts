@@ -88,13 +88,17 @@ export function lookupModel(model: string | null | undefined, kind?: EquipmentKi
   if (!m || m === 'GENERIC') return null
   let best: CatalogueModel | null = null
   let shorter: CatalogueModel | null = null
+  let family: CatalogueModel | null = null
   for (const c of CATALOGUE) {
     if (kind && !sameFamily(c.kind, kind)) continue
-    if (c.aliases.some((a) => m === a || m.startsWith(a))) return c
+    if (c.aliases.includes(m)) return c
+    // A family alias ("ROCKET") only stands in when no model of its own matches (a Rocket 5AC Lite is not a Rocket Prism).
+    if (!family && c.aliases.some((a) => m.startsWith(a))) family = c
     if (m.startsWith(c.key) && (!best || c.key.length > best.key.length)) best = c
-    if (!best && m.length >= 6 && c.key.startsWith(m) && (!shorter || c.key.length < shorter.key.length)) shorter = c
+    // Only a short tail may be missing ("RB5009UG+S+" for RB5009UG+S+IN); a NanoStation 5AC is not the NanoStation 5AC loco.
+    if (!best && m.length >= 6 && c.key.startsWith(m) && c.key.length - m.length <= 2 && (!shorter || c.key.length < shorter.key.length)) shorter = c
   }
-  return best ?? shorter
+  return best ?? family ?? shorter
 }
 
 /** The plain outline for a kind, when the model is unknown. */
