@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { useLive } from '@/components/network/NetworkLive'
 import { RouterLive } from '@/components/network/RouterLive'
+import { SetupLine } from '@/components/settings/RouterTunnelsManager'
 import type { NetworkRouter } from '@/lib/data/network'
 import { formatBytes } from '@/lib/radius/format'
 
@@ -182,10 +183,14 @@ export function RouterCard({ router, accounting }: { router: NetworkRouter; acco
       ) : (
         <>
           {!router.revoked && !router.hasLogin ? (
-            <p className="mt-4 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[12px] leading-relaxed text-[#92400E]">
-              Run the setup command on this router to see its ports, traffic, health and data used.
-              Get it under Settings → Router Tunnels.
-            </p>
+            // The setup command right here, not under Settings (owner's
+            // review of network setup with ChatGPT, 25 Dec 2026).
+            <div className="mt-4 space-y-2">
+              <SetupLine tunnelId={router.id} />
+              <p className="text-[11px] text-gray-500">
+                {router.status === 'up' ? 'Connected. Waiting for the router to finish setting up…' : 'Waiting for this router to connect. This page updates by itself; you can leave it.'}
+              </p>
+            </div>
           ) : !router.revoked ? (
             <p className="mt-4 rounded-lg bg-[#F8FAFC] px-3 py-3 text-[12px] text-[#64748B]">{router.statusText}</p>
           ) : null}

@@ -47,7 +47,7 @@ export default async function NetworkPage() {
     <div className="rounded-2xl bg-[#F8FAFC] p-4 text-[#0F172A] sm:p-6">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-[#0F172A]">Network Overview</h1>
+          <h1 className="text-2xl font-semibold text-[#0F172A]">Routers</h1>
           <p className="mt-0.5 text-sm text-[#64748B]">Your routers, whether each is answering, and what it is carrying.</p>
         </div>
         <Link

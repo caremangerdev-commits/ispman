@@ -185,7 +185,7 @@ function OneLineHint() {
  * calls Date.now() in its body gets a different answer each time and the
  * purity rule rightly forbids it.
  */
-function SetupLine({ tunnelId }: { tunnelId: number }) {
+export function SetupLine({ tunnelId }: { tunnelId: number }) {
   const [state, action] = useActionState(routerSetupScriptAction, null)
   const [copied, setCopied] = useState(false)
   const line = state?.ok ? state.setupScript : undefined

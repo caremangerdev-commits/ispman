@@ -9,6 +9,7 @@ import {
 import { DiscoveryPanel, NeedsHelp } from '@/components/network/DiscoveryPanel'
 import type { InventoryRow } from '@/components/network/DeviceManager'
 import { EquipmentPanel } from '@/components/network/EquipmentPanel'
+import { RadioSnmpPanel } from '@/components/network/RadioSnmp'
 import { devicePicture, isPanelPicture } from '@/lib/equipment/catalogue'
 import type { DiscoveryJob, HelpItem } from '@/lib/network/discovery-job'
 
@@ -77,6 +78,9 @@ export function DevicesV2({
   const [site, setSite] = useState('')
   const [status, setStatus] = useState('')
   const [picked, setPicked] = useState<Set<string>>(new Set())
+  // The radios' login (Radios & SNMP), restored on the new page: without it
+  // access points are never read and customer radios never get a model.
+  const [radiosOpen, setRadiosOpen] = useState(initialTab === 'radios')
   const [open, setOpen] = useState<InventoryRow | null>(null)
   const [startOpen, setStartOpen] = useState(false)
   const [msg, setMsg] = useState<DiscoveryResult | null>(null)
@@ -132,8 +136,16 @@ export function DevicesV2({
           <h1 className="text-2xl font-bold tracking-tight text-white">Devices</h1>
           <p className="text-sm text-gray-400">Manage equipment across your network.</p>
         </div>
-        {canManage ? <button type="button" className={primary + ' px-4 py-2 text-sm'} onClick={() => setStartOpen(true)}>Discover devices</button> : null}
+        {canManage ? (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="rounded-lg bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-100 hover:bg-gray-700" onClick={() => setRadiosOpen(true)}>
+              Radio login
+            </button>
+            <button type="button" className={primary + ' px-4 py-2 text-sm'} onClick={() => setStartOpen(true)}>Discover devices</button>
+          </div>
+        ) : null}
       </header>
+      {radiosOpen && canManage ? <RadioSnmpPanel rows={rows} sites={sites} onClose={() => setRadiosOpen(false)} /> : null}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {[
