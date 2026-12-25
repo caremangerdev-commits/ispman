@@ -38,6 +38,8 @@ import { ChannelOptOut, SmsOptOut } from '@/components/customers/SmsOptOut'
 // From format.ts, not client.ts: this is a client component and client.ts
 // pulls in mysql2.
 import { formatBytes, ipHref, type RadiusStatus } from '@/lib/radius/format'
+import { checkCustomerOnline } from '@/app/actions/customer-live'
+import type { LiveSession } from '@/lib/network/live-session'
 import {
   CONNECTION_TYPES, CONNECTION_TYPE_LABELS, CUSTOMER_CATEGORIES,
   CUSTOMER_CATEGORY_LABELS, CUSTOMER_TYPES, CUSTOMER_TYPE_LABELS, describePlan,
@@ -183,6 +185,71 @@ function Summary({ icon: Icon, label, value, sub, tone, extra, actions }: {
       {extra ? <p className="truncate text-xs text-green-400">{extra}</p> : null}
       {actions ? <div className="mt-2 flex flex-wrap gap-1.5">{actions}</div> : null}
     </div>
+  )
+}
+
+/**
+ * NETWORK STATUS, ASKED OF THE ROUTER (25 Dec 2026). The card used to say
+ * Online whenever the newest RADIUS login had no "ended" record, which some
+ * routers never send, so customers showed Online for days after a reboot.
+ * Now the page asks their router as it opens (checkCustomerOnline) and shows
+ * what it said and when. RADIUS fills in only as "Last connected" while the
+ * router answers, or when it cannot be reached.
+ */
+function LiveStatus({ customerId, radius }: { customerId: number; radius: RadiusStatus }) {
+  const [live, setLive] = useState<LiveSession | null>(null)
+  const [busy, setBusy] = useState(true)
+  const run = () => {
+    setBusy(true)
+    checkCustomerOnline(customerId)
+      .then(setLive)
+      .catch(() => setLive({ state: 'unknown', reason: 'Could not check the router.', checkedAt: new Date().toISOString() }))
+      .finally(() => setBusy(false))
+  }
+  useEffect(() => {
+    let alive = true
+    checkCustomerOnline(customerId)
+      .then((r) => { if (alive) setLive(r) })
+      .catch(() => { if (alive) setLive({ state: 'unknown', reason: 'Could not check the router.', checkedAt: new Date().toISOString() }) })
+      .finally(() => { if (alive) setBusy(false) })
+    return () => { alive = false }
+  }, [customerId])
+
+  const at = (iso: string) => formatInstant(new Date(iso), DEFAULT_TIME_ZONE, { hour: 'numeric', minute: '2-digit' })
+  const last = radius.available && radius.lastSeen ? 'Last connected ' + timeAgo(radius.lastSeen) : 'Never connected'
+  let value = 'Checking…'
+  let tone: string | undefined = 'text-gray-400'
+  let sub = 'Asking their router'
+  if (!busy && live) {
+    if (live.state === 'online') {
+      value = 'Online now'
+      tone = 'text-green-400'
+      sub = [live.address, live.uptime ? 'on for ' + live.uptime : null, 'checked ' + at(live.checkedAt) + ' on ' + live.router].filter(Boolean).join(', ')
+    } else if (live.state === 'offline') {
+      value = 'Offline'
+      tone = 'text-red-400'
+      sub = 'Checked ' + at(live.checkedAt) + ': not connected' + (live.leaseOnly ? ' (address held, device not answering)' : '') + '. ' + last
+    } else {
+      value = 'Not checked'
+      tone = undefined
+      sub = live.reason + ' ' + last
+    }
+  }
+  return (
+    <Summary
+      icon={Radio}
+      label="Network status"
+      value={value}
+      tone={tone}
+      sub={sub}
+      actions={
+        busy ? null : (
+          <button type="button" onClick={run} className="rounded-md border border-gray-700 px-2 py-0.5 text-xs text-gray-300 hover:bg-gray-800">
+            Check again
+          </button>
+        )
+      }
+    />
   )
 }
 
@@ -805,24 +872,7 @@ export function CustomerDetail({
                   : networkDaysLeft + (networkDaysLeft === 1 ? ' day' : ' days') + ' remaining'
           }
         />
-        <Summary
-          icon={Radio}
-          label="Network status"
-          value={!radius.available ? '—' : radius.online ? 'Online' : radius.onlineUnknown ? 'Last login' : 'Offline'}
-          tone={!radius.available || radius.onlineUnknown ? undefined : radius.online ? 'text-green-400' : 'text-red-400'}
-          sub={
-            !radius.available
-              ? 'Not available'
-              : radius.onlineUnknown && radius.lastSeen
-                ? formatInstant(radius.lastSeen, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) +
-                  ' (' + timeAgo(radius.lastSeen) + ')'
-                : radius.online
-                ? radius.ip ?? 'Connected now'
-                : radius.lastSeen
-                  ? 'Last seen ' + timeAgo(radius.lastSeen)
-                  : 'Never seen'
-          }
-        />
+        <LiveStatus customerId={c.id} radius={radius} />
       </div>
 
       <CustomerTabBar hide={money ? [] : ['billing']} />
@@ -1116,12 +1166,11 @@ export function CustomerDetail({
               {!ed('connection') && c.pppoeUsername ? <Field label="PPPoE username" value={c.pppoeUsername} mono /> : null}
 
               <Field
-                label={radius.onlineUnknown ? 'Last login' : 'Last seen online'}
+                label={radius.onlineUnknown ? 'Last login' : 'Last connected'}
                 value={
                   radius.lastSeen ? (
-                    <span className={radius.online ? 'text-green-400' : undefined}>
+                    <span>
                       {formatInstant(radius.lastSeen, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                      {radius.online ? ' (online now)' : ''}
                     </span>
                   ) : (
                     <span className="text-gray-500">Never</span>
@@ -1131,8 +1180,8 @@ export function CustomerDetail({
               {radius.onlineUnknown ? (
                 <div className="px-4 py-2.5">
                   <p className="text-[11px] leading-snug text-gray-500">
-                    Their router does not report when a customer goes offline, so ISPMan cannot tell whether
-                    they are online right now. Last login is the last time the router let them on.
+                    Their router does not report when a customer goes offline. Network status at the top asks the
+                    router directly; Last login is the last time the router let them on.
                   </p>
                 </div>
               ) : null}
