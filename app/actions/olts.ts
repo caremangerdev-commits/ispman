@@ -360,7 +360,15 @@ export async function loadOnus(oltId: number): Promise<OnuListResult> {
     // The addresses behind each ONU are shown in the list: the customer's
     // router, usually one.
     const onus = lists.onus
-    const seen = await customersSeen(session.company.id, Object.values(customers).map((c) => c.customerId))
+    let seen = await customersSeen(session.company.id, Object.values(customers).map((c) => c.customerId))
+    // The demo company's routers never log in for real: a working ONU stands for a logged-in router.
+    if (r.target.host === DEMO_OLT_HOST) {
+      seen = {}
+      for (const o of onus) {
+        const c = o.sn ? customers[o.sn] : undefined
+        if (c) seen[c.customerId] = { online: o.online, lastSeen: o.online ? new Date().toISOString() : new Date(Date.now() - 5 * 3_600_000).toISOString() }
+      }
+    }
     return { ok: true, pending: lists.pending, onus, customers, seen }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

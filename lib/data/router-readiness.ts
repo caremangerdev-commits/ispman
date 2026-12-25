@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { listRouterTunnels } from '@/lib/data/tunnels'
+import { isDemoCompany } from '@/lib/demo'
 import { tenantClient } from '@/lib/supabase/tenant'
 import { readHandshakes } from '@/lib/tunnels/server'
 import { tunnelStatus } from '@/lib/tunnels/status'
@@ -14,6 +15,8 @@ import { tunnelStatus } from '@/lib/tunnels/status'
 export type RouterNeedingSetup = { id: number; name: string; connected: boolean; hasLogin: boolean }
 
 export async function routersNeedingSetup(companyId: number): Promise<RouterNeedingSetup[]> {
+  // The demo company's router is not real; its demo must not open on a setup warning.
+  if (await isDemoCompany(companyId)) return []
   try {
     const [tunnels, handshakes, logins] = await Promise.all([
       listRouterTunnels(companyId),
