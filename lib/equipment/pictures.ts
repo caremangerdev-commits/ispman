@@ -61,6 +61,11 @@ export const ONUS: Entry[] = [
   { key: 'HG323RGW', file: 'vsol-onu-hg323rgw', label: 'V-SOL HG323RGW' },
   { key: 'HG325ACT', file: 'vsol-onu-hg325act', label: 'V-SOL HG325ACT' },
   { key: 'V2902A', file: 'vsol-onu-v2902a', label: 'V-SOL V2902A' },
+  // HSGQ (reported as "HSGQ-X410DW")
+  { key: 'HSGQX410DW', file: 'hsgq-onu-x410dw', label: 'HSGQ X410DW', aliases: ['X410DW'] },
+  { key: 'HSGQX210DW', file: 'hsgq-onu-x210dw', label: 'HSGQ X210DW', aliases: ['X210DW'] },
+  // TP-Link
+  { key: 'XN020G3', file: 'tplink-onu-xn020-g3', label: 'TP-Link XN020-G3' },
   // C-Data
   { key: 'FD511GFA10', file: 'cdata-onu-fd511g-fa10', label: 'C-Data FD511G-FA10' },
   { key: 'FD511GF660', file: 'cdata-onu-fd511g-f660', label: 'C-Data FD511G-F660' },
