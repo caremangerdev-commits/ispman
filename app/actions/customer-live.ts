@@ -21,7 +21,7 @@ export async function checkCustomerOnline(customerId: number): Promise<LiveSessi
   if (await isDemoCompany(companyId)) {
     await new Promise((r) => setTimeout(r, 900))
     if (Number(customerId) % 9 === 4) return { state: 'offline', routers: 1, checkedAt }
-    return { state: 'online', router: 'Core router', address: '10.20.' + (Number(customerId) % 200) + '.' + (20 + (Number(customerId) % 180)), uptime: (1 + (Number(customerId) % 6)) + ' days', how: 'arp', checkedAt }
+    return { state: 'online', router: 'Core router', address: '10.20.' + (Number(customerId) % 200) + '.' + (20 + (Number(customerId) % 180)), uptime: ((n) => n + (n === 1 ? ' day' : ' days'))(1 + (Number(customerId) % 6)), how: 'arp', checkedAt }
   }
 
   const c = await getCustomer(companyId, Number(customerId))
