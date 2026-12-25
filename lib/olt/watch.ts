@@ -94,7 +94,7 @@ export { dropCause }
 const who = (sn: string, owners: Record<string, OnuCustomer>) =>
   owners[sn] ? owners[sn].name + ' (' + sn + ')' : sn
 
-async function watchOne(target: OltWatchTarget): Promise<OltWatchResult> {
+export async function watchOne(target: OltWatchTarget): Promise<OltWatchResult> {
   const { companyId, olt, login } = target
   const result: OltWatchResult = { oltId: olt.id, name: olt.name, ok: false, onus: 0, online: 0, authorised: 0, alerts: 0 }
 
