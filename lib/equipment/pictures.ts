@@ -64,6 +64,7 @@ export const ONUS: Entry[] = [
   // HSGQ (reported as "HSGQ-X410DW")
   { key: 'HSGQX410DW', file: 'hsgq-onu-x410dw', label: 'HSGQ X410DW', aliases: ['X410DW'] },
   { key: 'HSGQX210DW', file: 'hsgq-onu-x210dw', label: 'HSGQ X210DW', aliases: ['X210DW'] },
+  { key: 'HSGQX110W', file: 'hsgq-onu-x110w', label: 'HSGQ X110W', aliases: ['X110W'] },
   // TP-Link
   { key: 'XN020G3', file: 'tplink-onu-xn020-g3', label: 'TP-Link XN020-G3' },
   // C-Data
