@@ -49,6 +49,8 @@ export type EquipmentDetail = {
   maker: string | null
   model: string | null
   kind: string
+  /** 'ap' or 'station' as the radio reports, for radios. */
+  radioMode: string | null
   picture: { src: string; known: boolean }
   status: 'online' | 'offline' | 'unchecked'
   statusSince: string | null
@@ -96,7 +98,7 @@ export async function equipmentDetail(companyId: number, key: EquipmentKey): Pro
   if (key.type === 'device') {
     const { data } = await db
       .from('network_devices')
-      .select('id, kind, name, brand, model, ip, mac, version, found_via, found_on, site_id, status, status_at, serial, identified_by, customer_id')
+      .select('id, kind, name, brand, model, ip, mac, version, found_via, found_on, site_id, status, status_at, serial, identified_by, customer_id, radio_mode')
       .eq('company_id', companyId)
       .eq('id', key.id)
       .maybeSingle()
@@ -104,7 +106,7 @@ export async function equipmentDetail(companyId: number, key: EquipmentKey): Pro
     const r = data as {
       id: number; kind: string; name: string; brand: string | null; model: string | null; ip: string | null; mac: string | null; version: string | null
       found_via: number | null; found_on: string | null; site_id: number | null; status: string | null; status_at: string | null
-      serial: string | null; identified_by: string | null; customer_id: number | null
+      serial: string | null; identified_by: string | null; customer_id: number | null; radio_mode: string | null
     }
     let customer: EquipmentDetail['customer'] = null
     if (r.customer_id) {
@@ -113,7 +115,7 @@ export async function equipmentDetail(companyId: number, key: EquipmentKey): Pro
       if (cc) customer = { id: cc.id, name: [cc.first_name, cc.last_name].filter(Boolean).join(' ') || 'Customer' }
     }
     d = {
-      key, name: r.name, maker: r.brand, model: r.model, kind: r.kind,
+      key, name: r.name, maker: r.brand, model: r.model, kind: r.kind, radioMode: r.radio_mode,
       picture: devicePicture({ kind: r.kind, model: r.model, brand: r.brand }),
       status: r.status === 'up' ? 'online' : r.status === 'down' ? 'offline' : 'unchecked',
       statusSince: r.status_at,
@@ -128,7 +130,7 @@ export async function equipmentDetail(companyId: number, key: EquipmentKey): Pro
     const t = ((tunnels ?? []) as { id: number; name: string; tunnel_ip: string; site_id?: number | null; revoked_at: string | null }[]).find((x) => x.id === key.id)
     if (!t) return null
     d = {
-      key, name: t.name, maker: 'MikroTik', model: null, kind: 'router',
+      key, name: t.name, maker: 'MikroTik', model: null, kind: 'router', radioMode: null,
       picture: devicePicture({ kind: 'router', model: null }),
       status: 'unchecked', statusSince: null,
       site: t.site_id ? { id: t.site_id, name: siteName.get(t.site_id) ?? 'Site' } : null,
@@ -141,7 +143,7 @@ export async function equipmentDetail(companyId: number, key: EquipmentKey): Pro
     const o = ((olts ?? []) as { id: number; name: string; brand: string; model: string | null; mgmt_ip: string; ok: boolean | null; checked_at: string | null; site_id?: number | null; info?: { model?: string; version?: string } | null }[]).find((x) => x.id === key.id)
     if (!o) return null
     d = {
-      key, name: o.name, maker: OLT_BRAND[o.brand] ?? o.brand, model: o.info?.model ?? o.model, kind: 'olt',
+      key, name: o.name, maker: OLT_BRAND[o.brand] ?? o.brand, model: o.info?.model ?? o.model, kind: 'olt', radioMode: null,
       picture: devicePicture({ kind: 'olt', model: o.info?.model ?? o.model }),
       status: o.ok === true ? 'online' : o.ok === false ? 'offline' : 'unchecked', statusSince: o.checked_at,
       site: o.site_id ? { id: o.site_id, name: siteName.get(o.site_id) ?? 'Site' } : null,

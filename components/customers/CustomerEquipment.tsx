@@ -32,7 +32,7 @@ import { timeAgo } from '@/lib/format'
  * reading ISPMan has for the device.
  */
 
-const KIND: Record<string, string> = { onu: 'ONU', cpe: 'Customer radio', ap: 'Access point', router: 'Router', other: 'Device' }
+const KIND: Record<string, string> = { onu: 'ONU', cpe: 'Station', ap: 'Access point', router: 'Router', other: 'Device' }
 
 type Reading = { online: boolean; rx: number | null; at: number; distance?: string | null; onlineFor?: string | null }
 

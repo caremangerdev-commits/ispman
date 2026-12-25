@@ -629,7 +629,7 @@ function BulkAssign({ items, sites: initialSites, onClose }: { items: HelpItem[]
 
 const KINDS: [string, string][] = [
   ['router', 'Router'], ['switch', 'Switch'], ['ap', 'Access point'], ['backhaul', 'Backhaul'],
-  ['cpe', 'Customer radio'], ['onu', 'ONU'], ['other', 'Something else'],
+  ['cpe', 'Station'], ['onu', 'ONU'], ['other', 'Something else'],
 ]
 
 function BulkIdentify({ items, onClose }: { items: HelpItem[]; onClose: () => void }) {

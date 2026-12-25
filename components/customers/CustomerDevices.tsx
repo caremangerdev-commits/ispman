@@ -31,7 +31,7 @@ import { DEVICE_BRANDS, kindLabel, type DeviceKind } from '@/lib/network/classif
 /** What can be at a customer's premises. Routers and OLTs of the network itself are not offered. */
 const KINDS: { kind: DeviceKind; label: string }[] = [
   { kind: 'onu', label: 'ONU (fibre)' },
-  { kind: 'cpe', label: 'Customer radio (CPE)' },
+  { kind: 'cpe', label: 'Station (customer radio)' },
   { kind: 'router', label: 'Router' },
   { kind: 'ap', label: 'Access point' },
   { kind: 'switch', label: 'Switch' },

@@ -41,14 +41,14 @@ export function ApStations({ deviceId }: { deviceId: number }) {
   return (
     <section className="rounded-lg border border-gray-800 p-3">
       <h3 className="text-xs font-semibold text-gray-200">
-        Customer radios on this access point{view?.ok ? ' (' + view.radios.length + ')' : ''}
+        Stations on this access point{view?.ok ? ' (' + view.radios.length + ')' : ''}
       </h3>
       {!view ? (
         <p className="mt-2 text-xs text-gray-400">Reading the access point…</p>
       ) : !view.ok ? (
         <p className="mt-2 text-xs text-amber-300">{view.error}</p>
       ) : view.radios.length === 0 ? (
-        <p className="mt-2 text-xs text-gray-400">No radios are connected right now.</p>
+        <p className="mt-2 text-xs text-gray-400">No stations are connected right now.</p>
       ) : (
         <>
           {view.savedAt ? (

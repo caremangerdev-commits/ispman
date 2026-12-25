@@ -157,7 +157,7 @@ const MAKER_ONU: Record<string, { file: string; label: string }> = {
 const MAKER_RADIO: Record<string, { file: string; label: string }> = {
   ubiquiti: { file: 'ubiquiti-lbe-5ac-gen2', label: 'Ubiquiti radio' },
   mimosa: { file: 'mimosa-c5x', label: 'Mimosa radio' },
-  any: { file: 'ubiquiti-lbe-5ac-gen2', label: 'Customer radio' },
+  any: { file: 'ubiquiti-lbe-5ac-gen2', label: 'Station' },
 }
 
 const asPic = (x: { file: string; label: string }): EquipmentPicture => ({

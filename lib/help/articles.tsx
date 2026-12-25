@@ -73,7 +73,7 @@ const addDevices: HelpArticle = {
       <H2>Add one device by hand</H2>
       <OL>
         <li>Go to <B>Network → Devices</B> and click <B>Add device</B>.</li>
-        <li>Pick the <B>Type of device</B>: Access point / sector, Customer radio (CPE), Backhaul link, Switch or Other.</li>
+        <li>Pick the <B>Type of device</B>: Access point / sector, Station (customer radio), Backhaul link, Switch or Other.</li>
         <li>Fill in the fields (below), then click <B>Add device</B>.</li>
         <li>In the device list, set its <B>Site</B> in the site column.</li>
       </OL>

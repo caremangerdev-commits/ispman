@@ -8,6 +8,7 @@ import {
 } from '@/app/actions/discovery'
 import { DiscoveryPanel, NeedsHelp } from '@/components/network/DiscoveryPanel'
 import type { InventoryRow } from '@/components/network/DeviceManager'
+import { typeLabel } from '@/lib/network/classify'
 import { EquipmentPanel } from '@/components/network/EquipmentPanel'
 import { RadioSnmpPanel } from '@/components/network/RadioSnmp'
 import { devicePicture, isPanelPicture } from '@/lib/equipment/catalogue'
@@ -24,10 +25,10 @@ type Tab = 'inventory' | 'new' | 'help' | 'history' | 'ignored'
 type SiteOption = { id: number; name: string }
 
 const KIND: Record<string, string> = {
-  router: 'Router', switch: 'Switch', ap: 'Access point', cpe: 'Customer radio', backhaul: 'Backhaul', olt: 'OLT', onu: 'ONU', other: 'Unknown',
+  router: 'Router', switch: 'Switch', ap: 'Access point', cpe: 'Station', backhaul: 'Backhaul', olt: 'OLT', onu: 'ONU', other: 'Unknown',
 }
 const KINDS: [string, string][] = [
-  ['router', 'Router'], ['switch', 'Switch'], ['ap', 'Access point'], ['backhaul', 'Backhaul'], ['cpe', 'Customer radio'], ['onu', 'ONU'], ['other', 'Something else'],
+  ['router', 'Router'], ['switch', 'Switch'], ['ap', 'Access point'], ['backhaul', 'Backhaul'], ['cpe', 'Station'], ['onu', 'ONU'], ['other', 'Something else'],
 ]
 const STATUS_TITLE: Record<DiscoveryJob['status'], string> = {
   queued: 'Waiting to start', running: 'Running', completed: 'Complete', partial: 'Complete — some equipment could not be reached', failed: 'Could not finish', cancelled: 'Stopped',
@@ -139,7 +140,7 @@ export function DevicesV2({
         {canManage ? (
           <div className="flex flex-wrap gap-2">
             <button type="button" className="rounded-lg bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-100 hover:bg-gray-700" onClick={() => setRadiosOpen(true)}>
-              Radio login
+              Saved logins
             </button>
             <button type="button" className={primary + ' px-4 py-2 text-sm'} onClick={() => setStartOpen(true)}>Discover devices</button>
           </div>
@@ -274,7 +275,7 @@ export function DevicesV2({
                             </div>
                           </div>
                         </td>
-                        <td className="px-3 py-2 text-xs text-gray-300">{KIND[r.kind] ?? 'Unknown'}</td>
+                        <td className="px-3 py-2 text-xs text-gray-300">{typeLabel(r.kind, r.radioMode)}</td>
                         <td className="px-3 py-2 text-xs text-gray-300">
                           {scope === 'customer' && tab === 'inventory' ? r.customer?.name ?? '—' : r.siteId != null ? siteName.get(r.siteId) ?? 'Site' : <span className="text-gray-500">Not assigned</span>}
                         </td>

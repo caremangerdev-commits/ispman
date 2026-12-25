@@ -18,7 +18,7 @@ export const DEVICE_KINDS = [
   { kind: 'olt', label: 'OLT' },
   { kind: 'onu', label: 'ONU' },
   { kind: 'ap', label: 'Access point / sector' },
-  { kind: 'cpe', label: 'Customer radio (CPE)' },
+  { kind: 'cpe', label: 'Station (customer radio)' },
   { kind: 'backhaul', label: 'Backhaul link' },
   { kind: 'switch', label: 'Switch' },
   { kind: 'other', label: 'Other' },
@@ -110,6 +110,16 @@ const ROLE: Record<string, string> = {
  * "Station / Rocket 5AC". A radio's own mode, when ISPMan has read it, wins
  * over its type, since the same model can be either.
  */
+/**
+ * The type shown for a piece of equipment (owner, 25 Dec 2026): customer radios
+ * are called stations, and a backhaul says which end it is.
+ */
+export function typeLabel(kind: string, radioMode?: string | null): string {
+  if (kind === 'backhaul') return radioMode === 'ap' ? 'Backhaul / access point' : radioMode === 'station' ? 'Backhaul / station' : 'Backhaul'
+  if (kind === 'cpe') return 'Station'
+  return ({ router: 'Router', switch: 'Switch', ap: 'Access point', olt: 'OLT', onu: 'ONU' } as Record<string, string>)[kind] ?? 'Unknown'
+}
+
 export function equipmentLabel(kind: string, model: string | null, radioMode?: string | null): string {
   const role = radioMode === 'station' ? 'Station' : radioMode === 'ap' ? 'Access point' : ROLE[kind] ?? kindLabel(kind)
   return model ? role + ' / ' + model : role

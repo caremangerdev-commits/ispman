@@ -127,7 +127,7 @@ export function ConnectionChain({
   const own = fibre ? onu : radio
   const middle: Box | null = own
     ? {
-        role: fibre ? 'ONU' : 'Customer radio',
+        role: fibre ? 'ONU' : 'Station',
         name: own.name,
         sub: [own.model, own.mac ? 'MAC ' + own.mac : null].filter(Boolean).join(', ') || null,
         picture: devicePicture({ kind: own.kind, model: own.model, brand: own.brand, serial: own.serial }).src,

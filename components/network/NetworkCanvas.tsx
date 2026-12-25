@@ -44,7 +44,7 @@ const STATUS: Record<MapNode['status'], { label: string; dot: string; text: stri
 }
 
 const KIND_LABEL: Record<string, string> = {
-  router: 'Router', olt: 'OLT', switch: 'Switch', ap: 'Access point', cpe: 'Customer radio', backhaul: 'Backhaul',
+  router: 'Router', olt: 'OLT', switch: 'Switch', ap: 'Access point', cpe: 'Station', backhaul: 'Backhaul',
   onu: 'ONU', other: 'Equipment', server: 'Server',
 }
 /** Equipment drawn as a wide front panel rather than a square picture. */
