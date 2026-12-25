@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react'
 import { loadEquipment } from '@/app/actions/discovery'
 import type { EquipmentDetail } from '@/lib/network/equipment'
 import type { RadioReading } from '@/lib/network/radio-snmp'
+import { PlainIpLink } from '@/components/ui/PlainIpLink'
+import { ApStations } from '@/components/network/ApStations'
 
 /**
  * THE ONE EQUIPMENT PANEL (network upgrade phase 3, ChatGPT's spec). Opens
@@ -116,7 +118,7 @@ export function EquipmentPanel({
                 <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-gray-400">
                   <span className="inline-flex items-center gap-1.5"><span className={'h-2 w-2 rounded-full ' + stDot} />{stLabel}</span>
                   <span>·</span><span>{KIND[data.kind] ?? 'Equipment'}{data.site ? ' · ' + data.site.name : ''}</span>
-                  {data.address ? <><span>·</span><span className="font-mono">{data.address}</span></> : null}
+                  {data.address ? <><span>·</span><PlainIpLink ip={data.address} click="open" /></> : null}
                 </p>
               </div>
             </div>
@@ -163,6 +165,7 @@ export function EquipmentPanel({
                   {!metrics ? <p className="mt-1 text-[11px] text-gray-500">Live measurements are not available for this equipment yet.</p> : null}
                 </div>
               ) : null}
+              {data.kind === 'ap' && target.type === 'device' ? <ApStations deviceId={target.id} /> : null}
               {data.help.length ? (
                 <div className="rounded-lg border border-amber-900/60 bg-amber-500/5 p-3">
                   <p className="text-xs font-semibold text-amber-300">Needs your help</p>
@@ -186,7 +189,7 @@ export function EquipmentPanel({
                 <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 text-xs">
                   <dt className="text-gray-500">MAC address</dt><dd className="font-mono text-gray-200">{data.mac ?? '—'}</dd>
                   <dt className="text-gray-500">Serial number</dt><dd className="font-mono text-gray-200">{data.serial ?? '—'}</dd>
-                  <dt className="text-gray-500">Address</dt><dd className="font-mono text-gray-200">{data.address ?? '—'}</dd>
+                  <dt className="text-gray-500">Address</dt><dd className="font-mono text-gray-200">{data.address ? <PlainIpLink ip={data.address} click="open" /> : '—'}</dd>
                 </dl>
               ) : null}
             </div>
@@ -239,7 +242,7 @@ export function EquipmentPanel({
               <ul className="space-y-2">
                 {data.access.map((a, i) => (
                   <li key={i} className="rounded-lg border border-gray-800 p-3 text-xs">
-                    <p className="text-gray-100">{a.protocol} to <span className="font-mono">{a.address}</span>{a.via ? ' through ' + a.via : ''}</p>
+                    <p className="text-gray-100">{a.protocol} to <PlainIpLink ip={a.address} click="open" />{a.via ? ' through ' + a.via : ''}</p>
                     <p className="text-gray-400">{a.login}</p>
                     <p className="text-[11px] text-gray-500">
                       {a.lastSuccess ? 'Last worked ' + ago(a.lastSuccess) : 'Not tried yet'}
