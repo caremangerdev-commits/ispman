@@ -130,7 +130,7 @@ export function ConnectionChain({
         role: fibre ? 'ONU' : 'Customer radio',
         name: own.name,
         sub: [own.model, own.mac ? 'MAC ' + own.mac : null].filter(Boolean).join(', ') || null,
-        picture: devicePicture({ kind: own.kind, model: own.model }).src,
+        picture: devicePicture({ kind: own.kind, model: own.model, brand: own.brand, serial: own.serial }).src,
         ip: own.ip,
         equipment: { type: 'device', id: own.id },
         status: fibre && own.live ? (own.live.online ? 'online' : 'offline') : null,

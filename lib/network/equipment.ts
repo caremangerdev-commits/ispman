@@ -114,7 +114,7 @@ export async function equipmentDetail(companyId: number, key: EquipmentKey): Pro
     }
     d = {
       key, name: r.name, maker: r.brand, model: r.model, kind: r.kind,
-      picture: devicePicture({ kind: r.kind, model: r.model }),
+      picture: devicePicture({ kind: r.kind, model: r.model, brand: r.brand }),
       status: r.status === 'up' ? 'online' : r.status === 'down' ? 'offline' : 'unchecked',
       statusSince: r.status_at,
       site: r.site_id ? { id: r.site_id, name: siteName.get(r.site_id) ?? 'Site' } : null,

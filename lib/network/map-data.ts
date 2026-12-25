@@ -129,7 +129,7 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
       kind: r.kind,
       status: r.neverSeen ? 'setup' : r.status === 'up' ? 'online' : r.status === 'down' ? 'offline' : 'unchecked',
       siteId: r.siteId,
-      picture: devicePicture({ kind: r.kind, model: r.model }, 'full').src,
+      picture: devicePicture({ kind: r.kind, model: r.model, brand: r.brand }, 'full').src,
       metric:
         o ? o.on + '/' + o.all + ' ONUs online'
         : r.kind === 'ap' && sn?.clients != null ? sn.clients + ' stations'
@@ -147,7 +147,7 @@ export async function networkMapData(companyId: number, rows: InventoryRow[]): P
     if (!present.has(parent)) continue
     nodes.push({
       key: 'group-' + parent, type: 'group', id: 0, name: count + ' at customers', model: null, kind: 'group',
-      status: 'unchecked', siteId: null, picture: '/equipment/generic/cpe.svg', metric: null, connected: true, count, ip: null, where: null,
+      status: 'unchecked', siteId: null, picture: '/equipment/ubiquiti-lbe-5ac-gen2-sm.webp', metric: null, connected: true, count, ip: null, where: null,
     })
   }
 

@@ -242,7 +242,7 @@ export function DevicesV2({
                 <tbody className="divide-y divide-gray-800">
                   {shown.slice(0, 500).map((r) => {
                     const st = statusOf(r)
-                    const pic = devicePicture({ kind: r.kind, model: r.model })
+                    const pic = devicePicture({ kind: r.kind, model: r.model, brand: r.brand })
                     return (
                       <tr key={r.key} className="cursor-pointer hover:bg-gray-800/40" onClick={() => setOpen(r)}>
                         {canManage ? (

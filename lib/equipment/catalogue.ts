@@ -70,18 +70,31 @@ export const CATALOGUE: CatalogueModel[] = [
 ]
 
 const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9+]/g, '')
+/** Maker names some equipment puts in front of its model ("Mimosa C5x", "ZTE-F663"). */
+const MAKERS = /^(MIKROTIK|UBIQUITI|UBNT|MIMOSA|ZTE|ZXHN|HUAWEI|CDATA|VSOL|CAMBIUM)/
 
-/** The catalogue entry for a reported model: longest matching start, or an alias. */
+/** Kinds that share pictures: a radio is a radio whatever job it does; likewise routers and switches. */
+const FAMILY: Record<string, string> = { ap: 'radio', cpe: 'radio', backhaul: 'radio', router: 'wired', switch: 'wired' }
+const sameFamily = (a: string, b: string) => a === b || (FAMILY[a] != null && FAMILY[a] === FAMILY[b])
+
+/**
+ * The catalogue entry for a reported model: an alias, else the longest key the
+ * model starts with, else (for a model reported short, like "RB5009UG+S+"
+ * for the RB5009UG+S+IN) the shortest key that starts with the model.
+ */
 export function lookupModel(model: string | null | undefined, kind?: EquipmentKind): CatalogueModel | null {
-  const m = norm(model ?? '')
+  const raw = norm(model ?? '')
+  const m = raw.replace(MAKERS, '') || raw
   if (!m || m === 'GENERIC') return null
   let best: CatalogueModel | null = null
+  let shorter: CatalogueModel | null = null
   for (const c of CATALOGUE) {
-    if (kind && c.kind !== kind && !(kind === 'cpe' && (c.kind === 'ap' || c.kind === 'backhaul'))) continue
+    if (kind && !sameFamily(c.kind, kind)) continue
     if (c.aliases.some((a) => m === a || m.startsWith(a))) return c
     if (m.startsWith(c.key) && (!best || c.key.length > best.key.length)) best = c
+    if (!best && m.length >= 6 && c.key.startsWith(m) && (!shorter || c.key.length < shorter.key.length)) shorter = c
   }
-  return best
+  return best ?? shorter
 }
 
 /** The plain outline for a kind, when the model is unknown. */
@@ -91,10 +104,54 @@ export function silhouette(kind: string | null | undefined): string {
   return '/equipment/generic/' + (known.includes(k) ? k : 'other') + '.svg'
 }
 
-/** Picture to show for any device: its model's, else the outline of its kind. */
-export function devicePicture(d: { kind: string; model?: string | null }, size: 'small' | 'full' = 'small'): { src: string; known: boolean } {
+/**
+ * A TYPICAL PICTURE WHEN THE MODEL IS NOT KNOWN (owner, 25 Dec 2026: use the
+ * pictures we made everywhere, never the flat outlines). Picked by kind and,
+ * where it tells, by maker; `known` stays false so screens can say it is a
+ * typical one. Only "other" equipment, which has no picture of its own kind,
+ * keeps the outline.
+ */
+function typicalPicture(kind: string, brand: string, serial: string): string | null {
+  const b = brand.toLowerCase()
+  const mimosa = /mimosa/.test(b)
+  const eq = (file: string) => '/equipment/' + file
+  switch (kind) {
+    case 'ap':
+      return eq(mimosa ? 'mimosa-c5x' : 'ubiquiti-rp-5ac-gen2')
+    case 'backhaul':
+      return eq(mimosa ? 'mimosa-b5c' : 'ubiquiti-pbe-5ac-gen2')
+    case 'cpe':
+      return eq(mimosa ? 'mimosa-c5x' : 'ubiquiti-lbe-5ac-gen2')
+    case 'olt':
+      return eq('zte-olt-c320')
+    case 'onu':
+    case 'ont': {
+      const maker =
+        /^HWTC/i.test(serial) || /huawei/.test(b) ? 'huawei-onu-hg8546m'
+        : /^ZTEG/i.test(serial) || /zte/.test(b) ? 'zte-onu-f663'
+        : /^(VSOL|GPON)/i.test(serial) || /v-?sol/.test(b) ? 'vsol-onu-v2801sg'
+        : /^(CDTC|CDAT|HSGQ)/i.test(serial) || /c-?data|hsgq/.test(b) ? 'cdata-onu-fd511g-fa10'
+        : 'zte-onu-f660'
+      return eq(maker)
+    }
+    case 'router':
+      return '/routers/rb5009ug-s-in.svg'
+    case 'switch':
+      return '/routers/rb1100ahx4.svg'
+    default:
+      return null
+  }
+}
+
+/** Picture to show for any device: its model's, else a typical one we made for its kind and maker. */
+export function devicePicture(
+  d: { kind: string; model?: string | null; brand?: string | null; serial?: string | null },
+  size: 'small' | 'full' = 'small'
+): { src: string; known: boolean } {
   const hit = lookupModel(d.model, d.kind as EquipmentKind)
   if (hit?.picture) return { src: size === 'full' ? hit.picture.src : hit.picture.small, known: true }
   if (hit?.panel) return { src: '/routers/' + hit.panel + '.svg', known: true }
+  const typical = typicalPicture(d.kind, d.brand ?? '', d.serial ?? '')
+  if (typical) return { src: typical.endsWith('.svg') ? typical : typical + (size === 'full' ? '.webp' : '-sm.webp'), known: false }
   return { src: silhouette(d.kind), known: false }
 }
