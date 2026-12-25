@@ -79,11 +79,17 @@ export const RADIOS: Entry[] = [
   // M5 looks like a PowerBeam 5AC from the street); the card names the real model.
   // Exact models first: an alias below ("ROCKET", "LITEBEAM") would otherwise claim them.
   { key: 'LITEAPAC', file: 'ubiquiti-liteap-ac', label: 'LiteAP AC', aliases: ['LAP120'] },
+  // Same housing as the LiteAP AC (361 x 130 x 71 mm); its GPS is built in, nothing shows outside.
+  { key: 'LITEAPGPS', file: 'ubiquiti-liteap-ac', label: 'LiteAP GPS', aliases: ['LAPGPS'] },
   { key: 'ROCKET5ACLITE', file: 'ubiquiti-rocket-5ac-lite', label: 'Rocket 5AC Lite', aliases: ['R5ACLITE'] },
+  // The dish sizes keep the classic feed arm; "PowerBeam 5AC" alone (neighbour lists, newer units) stays Gen2.
+  { key: 'POWERBEAM5AC500', file: 'ubiquiti-pbe-5ac-500', label: 'PowerBeam 5AC 500', aliases: ['POWERBEAM5AC620', 'POWERBEAM5AC400', 'POWERBEAM5AC300', 'PBE5AC500', 'PBE5AC620', 'PBE5AC400', 'PBE5AC300', 'POWERBEAMM', 'PBEM5'] },
+  // "LiteBeam 5AC" alone is what neighbour lists show for newer units, so it keeps the Gen2 picture.
+  { key: 'LITEBEAM5AC23', file: 'ubiquiti-lbe-5ac-23', label: 'LiteBeam 5AC 23', aliases: ['LBE5AC23', 'LITEBEAMM5', 'LBEM5'] },
   { key: 'NANOSTATION5ACLOCO', file: 'ubiquiti-loco5ac', label: 'NanoStation 5AC loco', aliases: ['LOCO5AC', 'NS5ACL'] },
-  { key: 'LBE5ACGEN2', file: 'ubiquiti-lbe-5ac-gen2', label: 'LiteBeam 5AC Gen2', aliases: ['LITEBEAM', 'LBE'] },
+  { key: 'LBE5ACGEN2', file: 'ubiquiti-lbe-5ac-gen2', label: 'LiteBeam 5AC Gen2', aliases: ['LITEBEAM5ACGEN2', 'LITEBEAM5ACLR', 'LITEBEAM', 'LBE'] },
   { key: 'NBE5ACGEN2', file: 'ubiquiti-nbe-5ac-gen2', label: 'NanoBeam 5AC Gen2', aliases: ['NANOBEAM', 'NBE'] },
-  { key: 'PBE5ACGEN2', file: 'ubiquiti-pbe-5ac-gen2', label: 'PowerBeam 5AC Gen2', aliases: ['POWERBEAM', 'PBE'] },
+  { key: 'PBE5ACGEN2', file: 'ubiquiti-pbe-5ac-gen2', label: 'PowerBeam 5AC Gen2', aliases: ['POWERBEAM5ACGEN2', 'POWERBEAM', 'PBE'] },
   { key: 'RP5ACGEN2', file: 'ubiquiti-rp-5ac-gen2', label: 'Rocket Prism 5AC Gen2', aliases: ['ROCKETPRISM', 'ROCKET'] },
   { key: 'B5C', file: 'mimosa-b5c', label: 'Mimosa B5c' },
   { key: 'C5X', file: 'mimosa-c5x', label: 'Mimosa C5x' },
@@ -103,10 +109,13 @@ function find(list: Entry[], model: string): Entry | null {
   const m = norm(model)
   if (!m) return null
   let best: Entry | null = null
+  let family: Entry | null = null
   for (const e of list) {
-    if (e.aliases?.some((a) => m === a || m.startsWith(a))) return e
+    if (e.aliases?.includes(m)) return e
+    if (!family && e.aliases?.some((a) => m.startsWith(a))) family = e
     if (m.startsWith(e.key) && (!best || e.key.length > best.key.length)) best = e
   }
+  best = best ?? family
   return best
 }
 

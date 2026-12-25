@@ -13,7 +13,7 @@
  */
 
 import { ONUS, OLTS, RADIOS, type Entry } from '@/lib/equipment/pictures'
-import { ROUTER_PICTURES } from '@/lib/network/router-pictures'
+import { ROUTER_PICTURES, pictureFor } from '@/lib/network/router-pictures'
 
 export type EquipmentKind = 'router' | 'switch' | 'ap' | 'cpe' | 'backhaul' | 'olt' | 'onu' | 'other'
 
@@ -161,6 +161,11 @@ export function devicePicture(
   const hit = lookupModel(d.model, d.kind as EquipmentKind)
   if (hit?.picture) return { src: size === 'full' ? hit.picture.src : hit.picture.small, known: true }
   if (hit?.panel) return { src: '/routers/' + hit.panel + '.svg', known: true }
+  // Routers report variants of one box ("RB5009UPr+S+" is the RB5009); the panel list knows those name starts.
+  if (d.kind === 'router' || d.kind === 'switch') {
+    const panel = pictureFor(d.model)
+    if (panel) return { src: '/routers/' + panel.id + '.svg', known: true }
+  }
   const typical = typicalPicture(d.kind, d.brand ?? '', d.serial ?? '')
   if (typical) return { src: typical.endsWith('.svg') ? typical : typical + (size === 'full' ? '.webp' : '-sm.webp'), known: false }
   return { src: silhouette(d.kind), known: false }
