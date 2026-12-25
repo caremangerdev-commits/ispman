@@ -144,6 +144,8 @@ export type DetailMoney = {
    *  count this page holds in full. */
   paymentCount: number
   paymentsValue: number
+  /** One-off charges still owed (0025), shown under the service balance. */
+  chargesOwing?: { total: number; names: string[] } | null
 }
 
 const inputCls =
@@ -167,13 +169,14 @@ function TypeBadge({ type }: { type: CustomerType }) {
 }
 
 /** One of the four figures under the header, on every tab. */
-function Summary({ icon: Icon, label, value, sub, tone, extra, actions }: {
+function Summary({ icon: Icon, label, value, sub, tone, extra, warn, actions }: {
   icon: React.ElementType
   label: string
   value: string
   sub?: string
   tone?: string
   extra?: string
+  warn?: React.ReactNode
   actions?: React.ReactNode
 }) {
   return (
@@ -185,6 +188,7 @@ function Summary({ icon: Icon, label, value, sub, tone, extra, actions }: {
       <p className={'truncate text-2xl font-semibold tabular-nums ' + (tone ?? 'text-white')}>{value}</p>
       {sub ? <p className="mt-0.5 truncate text-xs text-gray-500">{sub}</p> : null}
       {extra ? <p className="truncate text-xs text-green-400">{extra}</p> : null}
+      {warn ? <div className="mt-0.5 text-xs">{warn}</div> : null}
       {actions ? <div className="mt-2 flex flex-wrap gap-1.5">{actions}</div> : null}
     </div>
   )
@@ -823,11 +827,19 @@ export function CustomerDetail({
         {money ? (
           <Summary
             icon={Wallet}
-            label="Account balance"
+            label="Service balance"
             value={fmtMoney(owed)}
             tone={owed > 0 ? 'text-amber-300' : owed < 0 ? 'text-green-400' : undefined}
-            sub={owed > 0 ? 'Outstanding' : owed < 0 ? 'In credit' : 'Account settled'}
+            sub={owed > 0 ? 'Outstanding' : owed < 0 ? 'In credit' : 'Service account settled'}
             extra={credit > 0 ? fmtMoney(credit) + ' prepaid' : undefined}
+            warn={
+              money?.chargesOwing ? (
+                // Kept apart from the service balance: it does not cut them off.
+                <button type="button" onClick={() => setCustomerTab('billing')} className="truncate text-left font-medium text-red-400 hover:text-red-300">
+                  Plus {fmtMoney(money.chargesOwing.total)} {money.chargesOwing.names.join(', ').toLowerCase()} owing
+                </button>
+              ) : undefined
+            }
             actions={
               showAdjustBalance && section === null ? (
                 <>
@@ -951,16 +963,23 @@ export function CustomerDetail({
               <Field
                 label="Connection type"
                 editing={ed('customer')}
-                value={
-                  <span className="inline-flex items-center gap-1.5">
-                    {c.connectionType === 'wired' ? (
-                      <Cable className="h-3.5 w-3.5 text-gray-500" aria-hidden />
-                    ) : (
-                      <Wifi className="h-3.5 w-3.5 text-gray-500" aria-hidden />
-                    )}
-                    {c.connectionType ? CONNECTION_TYPE_LABELS[c.connectionType] : '—'}
-                  </span>
-                }
+                value={(() => {
+                  // What their equipment says wins on screen; what is on file is
+                  // never changed here, only flagged when it disagrees.
+                  const seen = devices?.some((d) => d.kind === 'cpe') ? 'wireless' : devices?.some((d) => d.kind === 'onu') ? 'fibre' : null
+                  const shown = seen === 'fibre' ? 'Fibre' : seen === 'wireless' ? 'Wireless' : c.connectionType ? CONNECTION_TYPE_LABELS[c.connectionType] : '—'
+                  const filed = c.connectionType ? CONNECTION_TYPE_LABELS[c.connectionType] : null
+                  const differs = seen && filed && (seen === 'wireless') !== (c.connectionType === 'wireless')
+                  return (
+                    <span className="inline-flex flex-col items-end">
+                      <span className="inline-flex items-center gap-1.5">
+                        {shown === 'Wireless' ? <Wifi className="h-3.5 w-3.5 text-gray-500" aria-hidden /> : <Cable className="h-3.5 w-3.5 text-gray-500" aria-hidden />}
+                        {shown}
+                      </span>
+                      {differs ? <span className="text-[11px] font-normal text-amber-400">On file as {filed}. Their equipment says {shown}.</span> : null}
+                    </span>
+                  )
+                })()}
                 control={
                   <select name="connection_type" defaultValue={c.connectionType ?? 'wireless'} className={inputCls}>
                     {CONNECTION_TYPES.map((t) => (
@@ -1199,7 +1218,7 @@ export function CustomerDetail({
                 </div>
               ) : null}
             </Card>
-            {tab === 'network' ? <LiveSpeed customerId={c.id} /> : null}
+            {tab === 'network' ? <LiveSpeed customerId={c.id} planDown={c.servicePlan?.speed_down_mbps ?? null} planUp={c.servicePlan?.speed_up_mbps ?? null} /> : null}
           </div>
         ) : null}
         <div className={'min-w-0 ' + (maySeeTech ? 'lg:col-span-3' : 'lg:col-span-5')}>

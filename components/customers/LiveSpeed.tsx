@@ -35,7 +35,7 @@ function Line({ samples, limit, field, cls }: { samples: SpeedSample[]; limit: n
   return <path d={d} className={'fill-none ' + cls} strokeWidth="1.75" vectorEffect="non-scaling-stroke" />
 }
 
-export function LiveSpeed({ customerId }: { customerId: number }) {
+export function LiveSpeed({ customerId, planDown, planUp }: { customerId: number; planDown?: number | null; planUp?: number | null }) {
   const [samples, setSamples] = useState<SpeedSample[]>([])
   const [limits, setLimits] = useState<{ down: number | null; up: number | null }>({ down: null, up: null })
   const [state, setState] = useState<'loading' | 'live' | 'paused' | 'none' | 'error'>('loading')
@@ -142,8 +142,18 @@ export function LiveSpeed({ customerId }: { customerId: number }) {
               <Line samples={samples} limit={scale} field="down" cls="stroke-blue-500" />
               <Line samples={samples} limit={scale} field="up" cls="stroke-emerald-500" />
             </svg>
+            {(() => {
+              // The plan says one speed; the router may enforce another.
+              const off = (set: number | null, plan?: number | null) => !!set && !!plan && Math.abs(set / 1e6 - plan) > Math.max(0.5, plan * 0.05)
+              if (!off(limits.down, planDown) && !off(limits.up, planUp)) return null
+              return (
+                <p className="mt-2 rounded-md bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-300">
+                  Speed on the router ({limits.down ? mbps(limits.down) : '?'} / {limits.up ? mbps(limits.up) : '?'} Mbps) does not match their plan ({planDown ?? '?'} / {planUp ?? '?'} Mbps).
+                </p>
+              )
+            })()}
             <p className="text-[11px] text-gray-500">
-              Last minute and a half. {limits.down ? 'The dashed line is the plan limit.' : ''}
+              Last minute and a half. {limits.down ? 'The dashed line is the limit set on the router.' : ''}
               {state === 'paused' ? ' Paused.' : ''}
             </p>
           </>

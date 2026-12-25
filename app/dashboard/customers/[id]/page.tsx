@@ -211,6 +211,12 @@ export default async function CustomerDetailPage({
                 balanceAdjustment,
                 paymentCount: payments.length,
                 paymentsValue: totalPaid,
+                // One-off charges still owed (installation and the like): kept
+                // apart from the service balance, which alone drives cut-off.
+                chargesOwing: (() => {
+                  const open = (charges ?? []).filter((x) => x.status === 'open' && Number(x.outstanding) > 0)
+                  return open.length ? { total: open.reduce((t, x) => t + Number(x.outstanding), 0), names: [...new Set(open.map((x) => x.category))] } : null
+                })(),
               }
             : null
         }

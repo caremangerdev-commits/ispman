@@ -61,7 +61,15 @@ export async function customerLiveSpeed(customerId: number, readings = 5): Promi
       up: Math.round((0.6 + Math.random() * 1.8) * 1e6),
     }))
     await new Promise((r) => setTimeout(r, 1200))
-    return { ok: true, samples, limitDown: 25e6, limitUp: 5e6, router: 'Core router' }
+    // The demo router enforces the customer's own plan.
+    const { data: plan } = await tenantClient()
+      .from('customers')
+      .select('service_plans!customers_service_plan_id_fkey(speed_down_mbps, speed_up_mbps)')
+      .eq('company_id', companyId)
+      .eq('id', Number(customerId))
+      .maybeSingle()
+    const sp = (plan as { service_plans?: { speed_down_mbps: number | null; speed_up_mbps: number | null } | null } | null)?.service_plans
+    return { ok: true, samples, limitDown: (sp?.speed_down_mbps ?? 25) * 1e6, limitUp: (sp?.speed_up_mbps ?? 5) * 1e6, router: 'Core router' }
   }
 
   const { data, error } = await tenantClient()
