@@ -1,6 +1,8 @@
 'use client'
 
 import Link from 'next/link'
+
+import { IpLink } from '@/components/ui/IpLink'
 import { useEffect, useState } from 'react'
 import { Server } from 'lucide-react'
 
@@ -236,19 +238,25 @@ function Item({
           <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
             {d.serial ? <Fact label="Serial" mono>{d.serial}</Fact> : null}
             {d.mac ? <Fact label="MAC" mono>{d.mac}</Fact> : null}
-            {d.ip ? <Fact label="Address" mono>{d.ip}</Fact> : null}
+            {d.ip ? <Fact label="Address" mono><IpLink ip={d.ip} equipment={{ type: 'device', id: d.id }} /></Fact> : null}
             {d.live?.phase ? <Fact label="State on the OLT">{d.live.phase}</Fact> : null}
             {fresh?.distance ? <Fact label="Distance">{fresh.distance}</Fact> : null}
             {fresh?.onlineFor ? <Fact label="Online for">{fresh.onlineFor}</Fact> : null}
           </dl>
 
           {p ? (
-            <p className="mt-3 text-[11px] text-gray-500">
-              {!realModel
-                ? 'The exact model is not known, so this is a typical ' + p.label + '.'
-                : p.label.toLowerCase().replace(/\s/g, '').includes(realModel.replace(/^ZTE-/i, '').toLowerCase().replace(/\s/g, ''))
-                  ? 'Picture is an illustration of the model; port positions may differ.'
-                  : 'Picture shows a ' + p.label + ', the nearest model ISPMan has a picture of.'}
+            // The picture note, as a hover hint rather than a line on every visit.
+            <p
+              className="mt-3 inline-block cursor-help text-[11px] text-gray-600"
+              title={
+                !realModel
+                  ? 'The exact model is not known, so this is a typical ' + p.label + '.'
+                  : p.label.toLowerCase().replace(/\s/g, '').includes(realModel.replace(/^ZTE-/i, '').toLowerCase().replace(/\s/g, ''))
+                    ? 'Picture is an illustration of the model; port positions may differ.'
+                    : 'Picture shows a ' + p.label + ', the nearest model ISPMan has a picture of.'
+              }
+            >
+              ⓘ About this picture
             </p>
           ) : null}
         </div>

@@ -24,6 +24,8 @@ import { CustomerTabBar, setCustomerTab, TabLink, useCustomerTab } from '@/compo
 import { LiveSpeed } from '@/components/customers/LiveSpeed'
 import { DeleteCustomerButton } from '@/components/customers/DeleteCustomerButton'
 import { MacHolderLinks } from '@/components/customers/MacHolderLinks'
+import { ConnectionChain } from '@/components/customers/ConnectionChain'
+import { IpLink } from '@/components/ui/IpLink'
 import type { CustomerDevice } from '@/lib/data/customer-devices'
 import { ProvisionModal } from '@/components/customers/ProvisionModal'
 import type { ProvisionPlan } from '@/lib/data/provision'
@@ -37,7 +39,7 @@ import { can, type Role } from '@/lib/permissions'
 import { ChannelOptOut, SmsOptOut } from '@/components/customers/SmsOptOut'
 // From format.ts, not client.ts: this is a client component and client.ts
 // pulls in mysql2.
-import { formatBytes, ipHref, type RadiusStatus } from '@/lib/radius/format'
+import { formatBytes, type RadiusStatus } from '@/lib/radius/format'
 import { checkCustomerOnline } from '@/app/actions/customer-live'
 import type { LiveSession } from '@/lib/network/live-session'
 import {
@@ -200,7 +202,7 @@ function LiveStatus({ customerId, radius }: { customerId: number; radius: Radius
   const [live, setLive] = useState<LiveSession | null>(null)
   const [busy, setBusy] = useState(true)
   const run = () => {
-    setBusy(true)
+    setBusy(true) // the last answer stays on screen until the new one arrives
     checkCustomerOnline(customerId)
       .then(setLive)
       .catch(() => setLive({ state: 'unknown', reason: 'Could not check the router.', checkedAt: new Date().toISOString() }))
@@ -220,7 +222,7 @@ function LiveStatus({ customerId, radius }: { customerId: number; radius: Radius
   let value = 'Checking…'
   let tone: string | undefined = 'text-gray-400'
   let sub = 'Asking their router'
-  if (!busy && live) {
+  if (live) {
     if (live.state === 'online') {
       value = 'Online now'
       tone = 'text-green-400'
@@ -230,7 +232,8 @@ function LiveStatus({ customerId, radius }: { customerId: number; radius: Radius
       tone = 'text-red-400'
       sub = 'Checked ' + at(live.checkedAt) + ': not connected' + (live.leaseOnly ? ' (address held, device not answering)' : '') + '. ' + last
     } else {
-      value = 'Not checked'
+      // A failed check is never shown as Offline.
+      value = 'Unable to check'
       tone = undefined
       sub = live.reason + ' ' + last
     }
@@ -243,11 +246,9 @@ function LiveStatus({ customerId, radius }: { customerId: number; radius: Radius
       tone={tone}
       sub={sub}
       actions={
-        busy ? null : (
-          <button type="button" onClick={run} className="rounded-md border border-gray-700 px-2 py-0.5 text-xs text-gray-300 hover:bg-gray-800">
-            Check again
-          </button>
-        )
+        <button type="button" onClick={run} disabled={busy} className="rounded-md border border-gray-700 px-2 py-0.5 text-xs text-gray-300 hover:bg-gray-800 disabled:opacity-60">
+          {busy ? 'Checking…' : 'Check again'}
+        </button>
       }
     />
   )
@@ -505,7 +506,6 @@ export function CustomerDetail({
   const mayEdit = can(role, 'edit_customer')
   const status = radius.status
   const networkDaysLeft = daysUntilDateOnly(radius.expiryDate)
-  const ipLink = radius.ip ? ipHref(radius.ip) : null
 
   // What the customer owes: carried_balance, not `balance` (see the bill run
   // in app/actions/bulk.ts). `balance` only before migration 0011.
@@ -1060,7 +1060,16 @@ export function CustomerDetail({
 
       {money ? <div className={showBilling ? '' : 'hidden'}>{billingCard()}</div> : null}
 
-      {/* ---------------- Network: connection left, equipment right ---------------- */}
+      {/* ---------------- Network: how they connect, then connection and equipment ---------------- */}
+      {maySeeTech && showNetwork && section === null ? (
+        <ConnectionChain
+          accessPoint={accessPoint}
+          devices={devices ?? null}
+          oltNames={Object.fromEntries(olts.map((o) => [o.id, o.name]))}
+          customerMac={c.mac_address}
+          customerIp={radius.ip ?? null}
+        />
+      ) : null}
       <div className={'grid items-start gap-4 lg:grid-cols-5 ' + (showNetwork ? '' : 'hidden')}>
         {maySeeTech ? (
           <div className="min-w-0 space-y-4 lg:col-span-2">
@@ -1082,33 +1091,15 @@ export function CustomerDetail({
                   </select>
                 }
               />
-              <Field
-                label="Access point"
-                value={
-                  accessPoint ? (
-                    <span className="inline-flex flex-col">
-                      <Link
-                        href={'/dashboard/network/sites' + (accessPoint.siteId != null ? '?site=' + accessPoint.siteId : '')}
-                        className="font-semibold text-blue-400 hover:text-blue-300"
-                        title="Connected to this access point when it was last read"
-                      >
-                        {accessPoint.name}
-                      </Link>
-                      <span className="font-mono text-[12px] font-normal text-gray-500">
-                        {[accessPoint.ip, accessPoint.site].filter(Boolean).join(' · ') || '—'}
-                        {accessPoint.status === 'down' ? <span className="ml-1 font-sans font-semibold text-red-400">offline</span> : null}
-                      </span>
-                      {c.accessPoint && c.accessPoint.trim() && c.accessPoint.trim() !== accessPoint.name ? (
-                        <span className="text-[11px] font-normal text-gray-500">On file: {c.accessPoint}</span>
-                      ) : null}
-                    </span>
-                  ) : (
-                    c.accessPoint ?? '—'
-                  )
-                }
-                editing={ed('connection')}
-                control={<Box name="access_point" defaultValue={c.accessPoint} />}
-              />
+              {/* Shown in "How this customer connects" above; here only to edit what is on file. */}
+              {ed('connection') ? (
+                <Field
+                  label="Access point (on file)"
+                  value={c.accessPoint ?? '—'}
+                  editing
+                  control={<Box name="access_point" defaultValue={c.accessPoint} />}
+                />
+              ) : null}
               <Field
                 label={'MAC address' + (ed('connection') && authType === 'pppoe' ? ' (optional)' : '')}
                 editing={ed('connection')}
@@ -1165,39 +1156,11 @@ export function CustomerDetail({
 
               {!ed('connection') && c.pppoeUsername ? <Field label="PPPoE username" value={c.pppoeUsername} mono /> : null}
 
-              <Field
-                label={radius.onlineUnknown ? 'Last login' : 'Last connected'}
-                value={
-                  radius.lastSeen ? (
-                    <span>
-                      {formatInstant(radius.lastSeen, DEFAULT_TIME_ZONE, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                    </span>
-                  ) : (
-                    <span className="text-gray-500">Never</span>
-                  )
-                }
-              />
-              {radius.onlineUnknown ? (
-                <div className="px-4 py-2.5">
-                  <p className="text-[11px] leading-snug text-gray-500">
-                    Their router does not report when a customer goes offline. Network status at the top asks the
-                    router directly; Last login is the last time the router let them on.
-                  </p>
-                </div>
-              ) : null}
               {radius.ip ? (
                 <Field
                   label="IP address"
                   mono
-                  value={
-                    ipLink ? (
-                      <a href={ipLink} target="_blank" rel="noopener noreferrer" className="text-blue-400 transition hover:text-blue-300 hover:underline">
-                        {radius.ip}
-                      </a>
-                    ) : (
-                      radius.ip
-                    )
-                  }
+                  value={<IpLink ip={radius.ip} />}
                 />
               ) : null}
               {/* Only a real figure: DHCP sessions carry no byte counts here. */}
